@@ -151,7 +151,10 @@ function reducer(state: AppState, action: Action): AppState {
         ...state,
         booted: true,
         sessions: action.sessions,
-        continuity: action.continuity,
+        // Drop a parked project loaded from storage if no session backs it —
+        // e.g. it was orphaned by an older build before continuity reconciled
+        // on delete. Keeps Home from offering to resume a deleted project.
+        continuity: reconcileContinuity(action.continuity, action.sessions),
       };
       const active = action.active;
       if (!active) return base;

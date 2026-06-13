@@ -1,10 +1,15 @@
 "use client";
 
+import Image from "next/image";
 import type { StoredProjectContinuity } from "@/types";
 import Button from "@/components/ui/Button";
 import Screen from "@/components/ui/Screen";
-import SamuraiMeditation from "@/components/zen/SamuraiMeditation";
 import Mantra from "@/components/zen/Mantra";
+
+// A radial feather so the artwork's paper melts into the dark page rather than
+// sitting in a hard rectangle.
+const FEATHER =
+  "radial-gradient(ellipse 64% 68% at 50% 46%, #000 42%, transparent 78%)";
 
 interface HomeScreenProps {
   continuity: StoredProjectContinuity | null;
@@ -30,9 +35,18 @@ export default function HomeScreen({
           StillPoint
         </p>
 
-        <SamuraiMeditation className="mt-5 w-full max-w-[300px]" />
+        <Image
+          src="/samurai-meditation.png"
+          alt="A samurai seated in meditation, hands resting in his lap, his sword laid on the ground before him."
+          width={470}
+          height={600}
+          priority
+          unoptimized
+          className="mt-6 h-auto w-full max-w-[280px] select-none"
+          style={{ WebkitMaskImage: FEATHER, maskImage: FEATHER }}
+        />
 
-        <p className="mt-2 font-serif text-2xl italic text-ink-soft">
+        <p className="-mt-2 font-serif text-2xl italic text-ink-soft">
           Begin Again
         </p>
 

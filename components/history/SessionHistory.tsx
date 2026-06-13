@@ -13,6 +13,7 @@ interface SessionHistoryProps {
   onStartFromSession: (session: DeepWorkSession) => void;
   onDeleteSession: (id: string) => void;
   onClearAll: () => void;
+  onViewProjects: () => void;
 }
 
 function Row({ term, children }: { term: string; children: React.ReactNode }) {
@@ -158,6 +159,7 @@ export default function SessionHistory({
   onStartFromSession,
   onDeleteSession,
   onClearAll,
+  onViewProjects,
 }: SessionHistoryProps) {
   const [detailId, setDetailId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -239,11 +241,16 @@ export default function SessionHistory({
             <Button variant="quiet" onClick={onBack}>
               ← Home
             </Button>
-            {ordered.length > 0 && (
-              <Button variant="danger" onClick={() => setConfirmClear(true)}>
-                Clear all sessions
+            <div className="flex items-center gap-4">
+              <Button variant="quiet" onClick={onViewProjects}>
+                View projects
               </Button>
-            )}
+              {ordered.length > 0 && (
+                <Button variant="danger" onClick={() => setConfirmClear(true)}>
+                  Clear all sessions
+                </Button>
+              )}
+            </div>
           </div>
         </>
       )}

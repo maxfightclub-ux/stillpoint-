@@ -15,6 +15,7 @@ export type SessionPhase =
   | "closure"
   | "complete"
   | "history"
+  | "projects"
   | "daily-closure"
   | "continue-reset"
   | "transition";

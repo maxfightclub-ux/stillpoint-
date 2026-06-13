@@ -1,6 +1,11 @@
 /** Daily Closure summarization. Simple, documented heuristics — no fabricated insight. */
 
-import type { DeepWorkSession, DistractionType } from "@/types";
+import type {
+  DeepWorkSession,
+  DistractionType,
+  PriorityLevel,
+  ProjectType,
+} from "@/types";
 import { isSameLocalDay } from "@/lib/time";
 
 export interface DailySummary {
@@ -70,6 +75,73 @@ export function mostCommonDistraction(
     }
   }
   return bestCount >= 2 ? best : null;
+}
+
+/** A project's accumulated record: total time spent and the date of each session. */
+export interface ProjectSummary {
+  /** The grouping identity — the trimmed project name (case preserved). */
+  projectName: string;
+  /** Resolved from the most recent session, since type can drift. */
+  projectType: ProjectType;
+  /** Resolved from the most recent session. */
+  priority: PriorityLevel;
+  /** Sum of worked minutes across every session — the total time spent. */
+  totalMinutes: number;
+  sessionCount: number;
+  firstWorkedAt: number;
+  lastWorkedAt: number;
+  /** The project's sessions, pre-sorted newest-first by endedAt. */
+  sessions: DeepWorkSession[];
+}
+
+/**
+ * Group completed sessions by project to show total time spent and the date of
+ * each session.
+ *
+ * The grouping key is the trimmed project name. It is intentionally
+ * case-sensitive: "Thesis" and "Thesis " merge (a stray space is a typo), but
+ * "thesis" and "Thesis" stay separate, because silently folding case would
+ * surprise the user. projectType and priority resolve from the most recent
+ * session ("latest wins"). Pure and derived on render from the sessions already
+ * in storage — nothing new is persisted.
+ */
+export function summarizeProjects(
+  sessions: DeepWorkSession[],
+): ProjectSummary[] {
+  const groups = new Map<string, DeepWorkSession[]>();
+  for (const session of sessions) {
+    const key = session.setup.projectName.trim();
+    const existing = groups.get(key);
+    if (existing) existing.push(session);
+    else groups.set(key, [session]);
+  }
+
+  const summaries: ProjectSummary[] = [];
+  for (const group of groups.values()) {
+    const newestFirst = [...group].sort((a, b) => b.endedAt - a.endedAt);
+    const mostRecent = newestFirst[0];
+    summaries.push({
+      projectName: mostRecent.setup.projectName.trim(),
+      projectType: mostRecent.setup.projectType,
+      priority: mostRecent.setup.priority,
+      totalMinutes: group.reduce((sum, s) => sum + s.actualMinutes, 0),
+      sessionCount: group.length,
+      firstWorkedAt: group.reduce(
+        (min, s) => Math.min(min, s.endedAt),
+        Infinity,
+      ),
+      lastWorkedAt: mostRecent.endedAt,
+      sessions: newestFirst,
+    });
+  }
+
+  // Most recently touched project first, matching the history ordering. Ties
+  // break on name so the order is stable across renders and engines.
+  return summaries.sort(
+    (a, b) =>
+      b.lastWorkedAt - a.lastWorkedAt ||
+      a.projectName.localeCompare(b.projectName),
+  );
 }
 
 export function summarizeDay(

@@ -10,7 +10,7 @@ import type { SessionPhase } from "@/types";
  */
 export const PHASE_TRANSITIONS: Record<SessionPhase, readonly SessionPhase[]> =
   {
-    home: ["setup", "history", "daily-closure"],
+    home: ["setup", "history", "projects", "daily-closure"],
     setup: ["review", "home"],
     review: ["setup", "ritual"],
     ritual: ["review", "chamber"],
@@ -19,7 +19,8 @@ export const PHASE_TRANSITIONS: Record<SessionPhase, readonly SessionPhase[]> =
     complete: ["continue-reset", "transition", "history", "daily-closure"],
     "continue-reset": ["setup"],
     transition: ["setup", "home"],
-    history: ["home", "setup"],
+    history: ["home", "setup", "projects"],
+    projects: ["home", "history"],
     "daily-closure": ["home"],
   };
 

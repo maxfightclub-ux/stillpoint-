@@ -16,6 +16,7 @@ import WorkChamber from "@/components/chamber/WorkChamber";
 import ClosureForm from "@/components/closure/ClosureForm";
 import BlockComplete from "@/components/closure/BlockComplete";
 import SessionHistory from "@/components/history/SessionHistory";
+import ProjectHistory from "@/components/projects/ProjectHistory";
 import DailyClosure from "@/components/daily/DailyClosure";
 import ContinueReset from "@/components/transition/ContinueReset";
 import ProjectTransition from "@/components/transition/ProjectTransition";
@@ -60,6 +61,7 @@ export default function StillPointApp() {
         })
       }
       onReviewHistory={() => dispatch({ type: "GO", to: "history" })}
+      onReviewProjects={() => dispatch({ type: "GO", to: "projects" })}
       onCloseDay={() => dispatch({ type: "GO", to: "daily-closure" })}
     />
   );
@@ -227,6 +229,16 @@ export default function StillPointApp() {
           }
           onDeleteSession={(id) => dispatch({ type: "DELETE_SESSION", id })}
           onClearAll={() => dispatch({ type: "CLEAR_SESSIONS" })}
+          onViewProjects={() => dispatch({ type: "GO", to: "projects" })}
+        />
+      );
+
+    case "projects":
+      return (
+        <ProjectHistory
+          sessions={state.sessions}
+          onBack={() => dispatch({ type: "GO", to: "home" })}
+          onViewSessions={() => dispatch({ type: "GO", to: "history" })}
         />
       );
 

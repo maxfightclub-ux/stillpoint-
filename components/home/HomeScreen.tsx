@@ -11,6 +11,7 @@ interface HomeScreenProps {
   onBegin: () => void;
   onResumeParked: () => void;
   onReviewHistory: () => void;
+  onReviewProjects: () => void;
   onCloseDay: () => void;
 }
 
@@ -19,6 +20,7 @@ export default function HomeScreen({
   onBegin,
   onResumeParked,
   onReviewHistory,
+  onReviewProjects,
   onCloseDay,
 }: HomeScreenProps) {
   return (
@@ -65,6 +67,9 @@ export default function HomeScreen({
           )}
           <Button variant="quiet" onClick={onReviewHistory}>
             Review Past Sessions
+          </Button>
+          <Button variant="quiet" onClick={onReviewProjects}>
+            Review Projects
           </Button>
           <Button variant="quiet" onClick={onCloseDay}>
             Close the Day

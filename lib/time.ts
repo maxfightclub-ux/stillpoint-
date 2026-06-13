@@ -15,6 +15,18 @@ export function formatMinutes(minutes: number): string {
   return `${minutes} min`;
 }
 
+/**
+ * A calm duration for accumulated project time: "45 min" under an hour,
+ * "2h" on the hour, "2h 15m" otherwise.
+ */
+export function formatDuration(totalMinutes: number): string {
+  const m = Math.max(0, Math.round(totalMinutes));
+  if (m < 60) return `${m} min`;
+  const hours = Math.floor(m / 60);
+  const minutes = m % 60;
+  return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`;
+}
+
 export function formatDateTime(timestamp: number): string {
   return new Date(timestamp).toLocaleString(undefined, {
     weekday: "short",

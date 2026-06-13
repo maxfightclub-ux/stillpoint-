@@ -11,7 +11,7 @@ export default function Screen({
   width = "max-w-2xl",
 }: ScreenProps) {
   return (
-    <main className={`mx-auto w-full ${width} px-6 py-12 sm:py-16`}>
+    <main className={`mx-auto w-full ${width} animate-fade-up px-6 py-12 sm:py-16`}>
       {children}
     </main>
   );

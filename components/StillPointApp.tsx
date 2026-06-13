@@ -20,6 +20,7 @@ import SessionHistory from "@/components/history/SessionHistory";
 import DailyClosure from "@/components/daily/DailyClosure";
 import ContinueReset from "@/components/transition/ContinueReset";
 import ProjectTransition from "@/components/transition/ProjectTransition";
+import ZenScene from "@/components/zen/ZenScene";
 
 const ROLE_TO_TYPE: Partial<Record<TransitionRole, ProjectType>> = {
   Writer: "Writing",
@@ -64,9 +65,10 @@ export default function StillPointApp() {
     />
   );
 
-  switch (state.phase) {
-    case "home":
-      return home;
+  const screen = (() => {
+    switch (state.phase) {
+      case "home":
+        return home;
 
     case "setup":
       return (
@@ -183,7 +185,7 @@ export default function StillPointApp() {
                 projectType: lastCompleted.setup.projectType,
                 priority: lastCompleted.setup.priority,
                 nextPhysicalAction: lastCompleted.nextPhysicalAction,
-                expectedDistraction: lastCompleted.setup.expectedDistraction,
+                expectedDistractions: lastCompleted.setup.expectedDistractions,
                 countermeasure: lastCompleted.setup.countermeasure,
               },
             })
@@ -245,5 +247,13 @@ export default function StillPointApp() {
 
     default:
       return home;
-  }
+    }
+  })();
+
+  return (
+    <>
+      <ZenScene />
+      {screen}
+    </>
+  );
 }

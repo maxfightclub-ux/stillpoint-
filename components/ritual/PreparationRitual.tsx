@@ -10,6 +10,7 @@ import type { SessionSetup } from "@/types";
 import Button from "@/components/ui/Button";
 import Screen from "@/components/ui/Screen";
 import BreathingGuide from "@/components/ritual/BreathingGuide";
+import Mantra from "@/components/zen/Mantra";
 
 interface PreparationRitualProps {
   setup: SessionSetup;
@@ -63,7 +64,7 @@ function buildSteps(setup: SessionSetup): RitualStep[] {
       body: (
         <>
           During this block, I will not obey:{" "}
-          <em className="text-ink">{setup.expectedDistraction}</em>
+          <em className="text-ink">{setup.expectedDistractions.join(", ")}</em>
         </>
       ),
     },
@@ -107,26 +108,27 @@ export default function PreparationRitual({
             <span
               key={s.title}
               className={`size-1.5 rounded-full transition-colors duration-300 ${
-                i <= clamped ? "bg-pine" : "bg-line"
+                i <= clamped ? "bg-jade/80" : "bg-line"
               }`}
             />
           ))}
         </div>
 
-        <h1 className="mt-10 font-serif text-3xl text-ink">{current.title}</h1>
+        <div key={clamped} className="animate-fade-up">
+          <h1 className="mt-10 font-serif text-3xl text-ink">
+            {current.title}
+          </h1>
 
-        {current.breathing ? (
-          <div className="mt-10">
-            <BreathingGuide
-              key={clamped}
-              onComplete={() => onStepChange(clamped + 1)}
-            />
-          </div>
-        ) : (
-          <p className="mt-5 max-w-md text-lg leading-relaxed text-ink-soft">
-            {current.body}
-          </p>
-        )}
+          {current.breathing ? (
+            <div className="mt-10">
+              <BreathingGuide onComplete={() => onStepChange(clamped + 1)} />
+            </div>
+          ) : (
+            <p className="mx-auto mt-5 max-w-md text-lg leading-relaxed text-ink-soft">
+              {current.body}
+            </p>
+          )}
+        </div>
 
         <div className="mt-12 flex flex-col items-center gap-4">
           {current.breathing ? (
@@ -152,6 +154,12 @@ export default function PreparationRitual({
             Back
           </Button>
         </div>
+
+        <Mantra
+          rotate={false}
+          seed={clamped * 3 + 1}
+          className="mt-12 max-w-sm text-sm"
+        />
       </div>
     </Screen>
   );

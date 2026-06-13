@@ -26,7 +26,7 @@ import {
   PROJECT_TYPES,
 } from "@/types";
 
-export const STORAGE_VERSION = 1;
+export const STORAGE_VERSION = 2;
 
 export const STORAGE_KEYS = {
   sessions: "stillpoint.sessions",
@@ -44,22 +44,56 @@ function isBrowser(): boolean {
   return typeof window !== "undefined" && !!window.localStorage;
 }
 
+/* ------------------------------------------------------------------ */
+/* Migrations                                                          */
+/* ------------------------------------------------------------------ */
+
+/** v1 → v2: setup.expectedDistraction (single) became expectedDistractions[]. */
+function migrateSetupV1(setup: unknown): unknown {
+  if (typeof setup !== "object" || setup === null) return setup;
+  const s = setup as Record<string, unknown>;
+  if ("expectedDistractions" in s) return s;
+  const { expectedDistraction, ...rest } = s;
+  return {
+    ...rest,
+    expectedDistractions:
+      typeof expectedDistraction === "string" ? [expectedDistraction] : [],
+  };
+}
+
+function migrateV1(key: string, data: unknown): unknown {
+  if (key === STORAGE_KEYS.sessions && Array.isArray(data)) {
+    return data.map((session) => {
+      if (typeof session !== "object" || session === null) return session;
+      const s = session as Record<string, unknown>;
+      return { ...s, setup: migrateSetupV1(s.setup) };
+    });
+  }
+  if (key === STORAGE_KEYS.active && typeof data === "object" && data !== null) {
+    const a = data as Record<string, unknown>;
+    return { ...a, setup: migrateSetupV1(a.setup) };
+  }
+  if (key === STORAGE_KEYS.settings) {
+    // v1 defaulted the bell to off; v2 defaults it to on. A stored v1 value
+    // almost certainly reflects the old default, not a choice — reset it.
+    return { bellEnabled: true };
+  }
+  // Continuity is shape-compatible between v1 and v2.
+  return data;
+}
+
 function readEnvelope(key: string): unknown {
   if (!isBrowser()) return undefined;
   try {
     const raw = window.localStorage.getItem(key);
     if (raw === null) return undefined;
     const parsed: unknown = JSON.parse(raw);
-    if (
-      typeof parsed !== "object" ||
-      parsed === null ||
-      (parsed as Envelope<unknown>).version !== STORAGE_VERSION
-    ) {
-      // Unknown or future format — treat as absent rather than crash.
-      // (When STORAGE_VERSION is bumped, migrations belong here.)
-      return undefined;
-    }
-    return (parsed as Envelope<unknown>).data;
+    if (typeof parsed !== "object" || parsed === null) return undefined;
+    const envelope = parsed as Envelope<unknown>;
+    if (envelope.version === STORAGE_VERSION) return envelope.data;
+    if (envelope.version === 1) return migrateV1(key, envelope.data);
+    // Unknown or future format — treat as absent rather than crash.
+    return undefined;
   } catch {
     return undefined;
   }
@@ -114,7 +148,8 @@ function isSetup(v: unknown): v is SessionSetup {
     v.plannedMinutes > 0 &&
     isString(v.doneLooksLike) &&
     isString(v.nextPhysicalAction) &&
-    isOneOf(v.expectedDistraction, EXPECTED_DISTRACTIONS) &&
+    Array.isArray(v.expectedDistractions) &&
+    v.expectedDistractions.every((d) => isOneOf(d, EXPECTED_DISTRACTIONS)) &&
     isString(v.countermeasure) &&
     isFiniteNumber(v.energyBefore) &&
     isFiniteNumber(v.clarityBefore)
@@ -252,7 +287,7 @@ export function clearActiveSession(): void {
   removeKey(STORAGE_KEYS.active);
 }
 
-const DEFAULT_SETTINGS: Settings = { bellEnabled: false };
+const DEFAULT_SETTINGS: Settings = { bellEnabled: true };
 
 export function loadSettings(): Settings {
   const data = readEnvelope(STORAGE_KEYS.settings);

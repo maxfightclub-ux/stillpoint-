@@ -119,16 +119,20 @@ export default function ProjectTransition({
             <span
               key={s.title}
               className={`size-1.5 rounded-full transition-colors duration-300 ${
-                i <= step ? "bg-pine" : "bg-line"
+                i <= step ? "bg-jade/80" : "bg-line"
               }`}
             />
           ))}
         </div>
 
-        <h1 className="mt-10 max-w-lg font-serif text-3xl leading-snug text-ink">
-          {current.title}
-        </h1>
-        <div className="mt-6 flex w-full justify-center">{current.content}</div>
+        <div key={step} className="flex w-full flex-col items-center animate-fade-up">
+          <h1 className="mt-10 max-w-lg font-serif text-3xl leading-snug text-ink">
+            {current.title}
+          </h1>
+          <div className="mt-6 flex w-full justify-center">
+            {current.content}
+          </div>
+        </div>
 
         <div className="mt-12 flex flex-col items-center gap-4">
           {isLast ? (

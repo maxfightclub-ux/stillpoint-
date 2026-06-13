@@ -1,27 +1,80 @@
 @import "tailwindcss";
 
 @theme {
-  /* StillPoint palette — warm parchment surfaces, charcoal ink, muted stone,
-     restrained pine green, quiet bronze/clay accents. */
-  --color-parchment: #f6f2e9;
-  --color-paper: #fcfaf4;
-  --color-ink: #2a2723;
-  --color-ink-soft: #5f594f;
-  --color-stone: #8f8779;
-  --color-line: #e3ddd0;
-  --color-pine: #3f5849;
-  --color-pine-deep: #324639;
-  --color-clay: #a5714f;
-  --color-bronze: #8a6f47;
+  /* StillPoint palette — deep forest-green night, warm rice-paper text,
+     muted stone, jade and bronze accents. A dark, contemplative chamber. */
+  --color-parchment: #0f1a14;
+  --color-paper: #16231b;
+  --color-ink: #e9e5d6;
+  --color-ink-soft: #b0ad9c;
+  --color-stone: #84907f;
+  --color-line: #2a3a2f;
+  --color-pine: #3f6b52;
+  --color-pine-deep: #345843;
+  --color-jade: #8fc2a3;
+  --color-clay: #c9905f;
+  --color-bronze: #b09660;
+  --color-snow: #f2efe3;
 
   --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino,
     "Book Antiqua", Georgia, "Times New Roman", serif;
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Helvetica,
     Arial, sans-serif;
+
+  /* Quiet motion. All of it is disabled under prefers-reduced-motion. */
+  --animate-fade-up: fade-up 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-fade-in: fade-in 1.2s ease-out both;
+  --animate-enso-draw: enso-draw 2s ease-out both;
+  --animate-mist: mist 70s ease-in-out infinite alternate;
+  --animate-bloom: bloom 7s ease-in-out infinite;
+
+  @keyframes fade-up {
+    from {
+      opacity: 0;
+      transform: translateY(14px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes enso-draw {
+    from {
+      stroke-dashoffset: 100;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+  @keyframes mist {
+    from {
+      transform: translateX(-3%);
+    }
+    to {
+      transform: translateX(3%);
+    }
+  }
+  @keyframes bloom {
+    0%,
+    100% {
+      opacity: 0.45;
+    }
+    50% {
+      opacity: 0.9;
+    }
+  }
 }
 
 :root {
-  color-scheme: light;
+  color-scheme: dark;
 }
 
 html,
@@ -43,7 +96,7 @@ body {
 }
 
 ::selection {
-  background-color: var(--color-line);
+  background-color: #2f4a3a;
 }
 
 @media (prefers-reduced-motion: reduce) {

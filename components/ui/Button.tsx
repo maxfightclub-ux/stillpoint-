@@ -6,9 +6,9 @@ type Variant = "primary" | "secondary" | "quiet" | "danger";
 
 const VARIANT_CLASSES: Record<Variant, string> = {
   primary:
-    "bg-pine text-paper hover:bg-pine-deep border border-pine hover:border-pine-deep",
+    "bg-pine text-snow hover:bg-pine-deep border border-pine hover:border-pine-deep",
   secondary:
-    "border border-stone/60 bg-transparent text-ink hover:border-bronze hover:text-pine-deep",
+    "border border-stone/60 bg-transparent text-ink hover:border-bronze hover:text-jade",
   quiet:
     "border border-transparent text-ink-soft hover:text-ink underline-offset-4 hover:underline",
   danger:

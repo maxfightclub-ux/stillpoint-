@@ -41,7 +41,9 @@ export default function SetupReview({
         <Row term="Planned time">{formatMinutes(setup.plannedMinutes)}</Row>
         <Row term="Done looks like">{setup.doneLooksLike}</Row>
         <Row term="Next physical action">{setup.nextPhysicalAction}</Row>
-        <Row term="Expected distraction">{setup.expectedDistraction}</Row>
+        <Row term="Expected distractions">
+          {setup.expectedDistractions.join(", ")}
+        </Row>
         <Row term="Countermeasure">
           {setup.countermeasure || <span className="text-stone">—</span>}
         </Row>

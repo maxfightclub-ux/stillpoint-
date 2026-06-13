@@ -8,6 +8,7 @@
 import type { DeepWorkSession } from "@/types";
 import Button from "@/components/ui/Button";
 import Screen from "@/components/ui/Screen";
+import Mantra from "@/components/zen/Mantra";
 
 interface ContinueResetProps {
   session: DeepWorkSession;
@@ -44,6 +45,8 @@ export default function ContinueReset({
             Define the next visible result
           </Button>
         </div>
+
+        <Mantra rotate className="mt-12 max-w-sm text-sm" />
       </div>
     </Screen>
   );

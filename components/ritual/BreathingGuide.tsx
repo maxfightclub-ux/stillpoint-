@@ -84,12 +84,12 @@ export default function BreathingGuide({ onComplete }: BreathingGuideProps) {
         aria-hidden="true"
       >
         {reducedMotion ? (
-          <div className="flex size-32 items-center justify-center rounded-full border border-stone/50 bg-pine/[0.06]">
-            <span className="font-serif text-3xl text-pine">{secondsLeft}</span>
+          <div className="flex size-32 items-center justify-center rounded-full border border-jade/40 bg-jade/[0.06]">
+            <span className="font-serif text-3xl text-jade">{secondsLeft}</span>
           </div>
         ) : (
           <div
-            className="size-24 rounded-full bg-pine/15 ring-1 ring-pine/40 will-change-transform"
+            className="size-24 rounded-full bg-jade/15 shadow-[0_0_40px_rgba(143,194,163,0.25)] ring-1 ring-jade/50 will-change-transform"
             style={{ transform: `scale(${scale.toFixed(3)})` }}
           />
         )}

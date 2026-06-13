@@ -22,6 +22,8 @@ import Button from "@/components/ui/Button";
 import DistractionCaptureModal from "@/components/chamber/DistractionCaptureModal";
 import BlockedModal from "@/components/chamber/BlockedModal";
 import EarlyExitModal from "@/components/chamber/EarlyExitModal";
+import Enso from "@/components/zen/Enso";
+import Mantra from "@/components/zen/Mantra";
 
 type OpenModal = "distraction" | "blocked" | "exit" | null;
 
@@ -112,7 +114,8 @@ export default function WorkChamber({
   if (completing) {
     return (
       <main className="flex min-h-dvh flex-col items-center justify-center px-6 text-center">
-        <p className="font-serif text-3xl text-pine" role="status">
+        <Enso className="h-28 w-28 text-jade/80" />
+        <p className="mt-6 font-serif text-3xl text-jade" role="status">
           The block is complete.
         </p>
         <p className="mt-3 text-ink-soft">Time to record the evidence.</p>
@@ -137,12 +140,18 @@ export default function WorkChamber({
       </div>
 
       <div className="flex flex-col items-center text-center">
-        <p
-          className="font-serif text-7xl tabular-nums tracking-tight text-ink sm:text-8xl"
-          aria-hidden="true"
-        >
-          {formatClock(clock.remainingSeconds)}
-        </p>
+        <div className="relative flex items-center justify-center">
+          <Enso
+            still
+            className="pointer-events-none absolute h-64 w-64 text-jade opacity-[0.07] sm:h-80 sm:w-80"
+          />
+          <p
+            className="relative font-serif text-7xl tabular-nums tracking-tight text-ink sm:text-8xl"
+            aria-hidden="true"
+          >
+            {formatClock(clock.remainingSeconds)}
+          </p>
+        </div>
         <div className="sr-only" role="timer" aria-live="off">
           {formatClock(clock.remainingSeconds)} remaining
         </div>
@@ -172,7 +181,7 @@ export default function WorkChamber({
         </div>
 
         <p
-          className={`mt-8 h-6 font-sans text-sm text-pine transition-opacity duration-500 ${
+          className={`mt-8 h-6 font-sans text-sm text-jade transition-opacity duration-500 ${
             parkedNotice ? "opacity-100" : "opacity-0"
           }`}
           aria-live="polite"
@@ -181,7 +190,13 @@ export default function WorkChamber({
         </p>
       </div>
 
-      <div className="flex flex-wrap items-center justify-center gap-x-8 gap-y-2">
+      <div className="flex flex-col items-center gap-5">
+        <Mantra
+          rotate={false}
+          seed={Math.floor((active.chamberEnteredAt ?? 0) / 60000)}
+          className="max-w-md text-xs text-stone/80"
+        />
+        <div className="flex flex-wrap items-center justify-center gap-x-8 gap-y-2">
         <Button variant="quiet" onClick={() => setOpenModal("distraction")}>
           Capture Distraction
         </Button>
@@ -191,6 +206,7 @@ export default function WorkChamber({
         <Button variant="quiet" onClick={() => setOpenModal("exit")}>
           End Session
         </Button>
+        </div>
       </div>
 
       {openModal === "distraction" && (

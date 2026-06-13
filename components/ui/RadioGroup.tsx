@@ -1,6 +1,6 @@
 "use client";
 
-/** Accessible radio groups built on native inputs, styled as quiet cards. */
+/** Accessible choice groups built on native inputs, styled as quiet cards. */
 
 export interface RadioOption<T extends string> {
   value: T;
@@ -19,6 +19,20 @@ interface RadioCardGroupProps<T extends string> {
   error?: string;
 }
 
+const chipShell = (selected: boolean, variant: "cards" | "chips") =>
+  `flex cursor-pointer items-start gap-2.5 rounded-md border transition-colors duration-150 ${
+    variant === "cards" ? "px-4 py-3" : "px-3.5 py-2"
+  } ${
+    selected
+      ? "border-jade/70 bg-jade/[0.08]"
+      : "border-line bg-paper hover:border-stone"
+  }`;
+
+const dotShell = (selected: boolean) =>
+  `mt-[0.4rem] size-2 shrink-0 rounded-full border transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-bronze ${
+    selected ? "border-jade bg-jade" : "border-stone bg-transparent"
+  }`;
+
 export function RadioCardGroup<T extends string>({
   legend,
   name,
@@ -35,21 +49,13 @@ export function RadioCardGroup<T extends string>({
       </legend>
       <div
         className={
-          variant === "cards"
-            ? "flex flex-col gap-2"
-            : "flex flex-wrap gap-2"
+          variant === "cards" ? "flex flex-col gap-2" : "flex flex-wrap gap-2"
         }
       >
         {options.map((option) => (
           <label
             key={option.value}
-            className={`flex cursor-pointer items-start gap-2.5 rounded-md border transition-colors duration-150 ${
-              variant === "cards" ? "px-4 py-3" : "px-3.5 py-2"
-            } ${
-              value === option.value
-                ? "border-pine bg-pine/[0.06]"
-                : "border-line bg-paper hover:border-stone"
-            }`}
+            className={chipShell(value === option.value, variant)}
           >
             <input
               type="radio"
@@ -59,14 +65,7 @@ export function RadioCardGroup<T extends string>({
               onChange={() => onChange(option.value)}
               className="peer sr-only"
             />
-            <span
-              aria-hidden="true"
-              className={`mt-[0.4rem] size-2 shrink-0 rounded-full border transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-bronze ${
-                value === option.value
-                  ? "border-pine bg-pine"
-                  : "border-stone bg-transparent"
-              }`}
-            />
+            <span aria-hidden="true" className={dotShell(value === option.value)} />
             <span className="flex flex-col">
               <span className="font-sans text-sm text-ink">{option.label}</span>
               {option.description && (
@@ -77,6 +76,61 @@ export function RadioCardGroup<T extends string>({
             </span>
           </label>
         ))}
+      </div>
+      {error && (
+        <p className="font-sans text-sm text-clay" role="status">
+          {error}
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
+interface CheckboxCardGroupProps<T extends string> {
+  legend: string;
+  options: readonly RadioOption<T>[];
+  values: T[];
+  onChange: (values: T[]) => void;
+  error?: string;
+}
+
+/** Multi-select sibling of RadioCardGroup. */
+export function CheckboxCardGroup<T extends string>({
+  legend,
+  options,
+  values,
+  onChange,
+  error,
+}: CheckboxCardGroupProps<T>) {
+  const toggle = (value: T) => {
+    onChange(
+      values.includes(value)
+        ? values.filter((v) => v !== value)
+        : [...values, value],
+    );
+  };
+  return (
+    <fieldset className="flex flex-col gap-1.5">
+      <legend className="mb-1.5 font-sans text-sm font-medium text-ink">
+        {legend}
+      </legend>
+      <div className="flex flex-wrap gap-2">
+        {options.map((option) => {
+          const selected = values.includes(option.value);
+          return (
+            <label key={option.value} className={chipShell(selected, "chips")}>
+              <input
+                type="checkbox"
+                value={option.value}
+                checked={selected}
+                onChange={() => toggle(option.value)}
+                className="peer sr-only"
+              />
+              <span aria-hidden="true" className={dotShell(selected)} />
+              <span className="font-sans text-sm text-ink">{option.label}</span>
+            </label>
+          );
+        })}
       </div>
       {error && (
         <p className="font-sans text-sm text-clay" role="status">
@@ -126,15 +180,13 @@ export function ScaleInput({
               <span
                 className={`flex size-9 items-center justify-center rounded-full border font-sans text-sm transition-colors duration-150 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-bronze ${
                   value === n
-                    ? "border-pine bg-pine text-paper"
+                    ? "border-jade bg-pine text-snow"
                     : "border-line bg-paper text-ink-soft hover:border-stone"
                 }`}
               >
                 {n}
               </span>
-              <span className="sr-only">
-                {n} of 5
-              </span>
+              <span className="sr-only">{n} of 5</span>
             </label>
           ))}
         </div>

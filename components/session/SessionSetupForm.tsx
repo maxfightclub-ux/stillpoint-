@@ -1,5 +1,10 @@
 "use client";
 
+/**
+ * Session Setup as a ceremony — one question at a time, in the spirit of
+ * ichigo ichie. Each step validates before the next is offered.
+ */
+
 import { useState } from "react";
 import type {
   ExpectedDistraction,
@@ -20,10 +25,14 @@ import {
   validateNextPhysicalAction,
   validateProjectName,
 } from "@/lib/validation";
-import Button from "@/components/ui/Button";
-import Screen from "@/components/ui/Screen";
+import StepFlow, { type FlowStep } from "@/components/ui/StepFlow";
 import { TextAreaField, TextField } from "@/components/ui/Field";
-import { RadioCardGroup, ScaleInput } from "@/components/ui/RadioGroup";
+import {
+  CheckboxCardGroup,
+  RadioCardGroup,
+  ScaleInput,
+} from "@/components/ui/RadioGroup";
+import Mantra from "@/components/zen/Mantra";
 
 interface SessionSetupFormProps {
   prefill: Partial<SessionSetup> | null;
@@ -31,13 +40,9 @@ interface SessionSetupFormProps {
   onCancel: () => void;
 }
 
-interface Errors {
-  projectName?: { message: string; hint?: string };
-  projectType?: string;
-  duration?: string;
-  doneLooksLike?: { message: string; hint?: string };
-  nextPhysicalAction?: { message: string; hint?: string };
-  expectedDistraction?: string;
+interface FieldError {
+  message: string;
+  hint?: string;
 }
 
 export default function SessionSetupForm({
@@ -47,6 +52,8 @@ export default function SessionSetupForm({
 }: SessionSetupFormProps) {
   const presetMinutes = DURATION_PRESETS.map((p) => p.minutes);
   const prefillMinutes = prefill?.plannedMinutes;
+
+  const [step, setStep] = useState(0);
 
   const [projectName, setProjectName] = useState(prefill?.projectName ?? "");
   const [projectType, setProjectType] = useState<ProjectType | null>(
@@ -73,8 +80,9 @@ export default function SessionSetupForm({
   const [nextPhysicalAction, setNextPhysicalAction] = useState(
     prefill?.nextPhysicalAction ?? "",
   );
-  const [expectedDistraction, setExpectedDistraction] =
-    useState<ExpectedDistraction | null>(prefill?.expectedDistraction ?? null);
+  const [expectedDistractions, setExpectedDistractions] = useState<
+    ExpectedDistraction[]
+  >(prefill?.expectedDistractions ?? []);
   const [countermeasure, setCountermeasure] = useState(
     prefill?.countermeasure ?? "",
   );
@@ -82,87 +90,23 @@ export default function SessionSetupForm({
   const [clarityBefore, setClarityBefore] = useState(
     prefill?.clarityBefore ?? 3,
   );
-  const [errors, setErrors] = useState<Errors>({});
 
-  const checkDone = () => {
-    const v = validateDoneLooksLike(doneLooksLike);
-    setErrors((e) => ({
-      ...e,
-      doneLooksLike: v.ok ? undefined : { message: v.message!, hint: v.hint },
-    }));
-    return v.ok;
-  };
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [typeError, setTypeError] = useState<string | null>(null);
+  const [durationError, setDurationError] = useState<string | null>(null);
+  const [doneError, setDoneError] = useState<FieldError | null>(null);
+  const [actionError, setActionError] = useState<FieldError | null>(null);
+  const [distractionError, setDistractionError] = useState<string | null>(null);
 
-  const checkNext = () => {
-    const v = validateNextPhysicalAction(nextPhysicalAction);
-    setErrors((e) => ({
-      ...e,
-      nextPhysicalAction: v.ok
-        ? undefined
-        : { message: v.message!, hint: v.hint },
-    }));
-    return v.ok;
-  };
+  const plannedMinutes = () =>
+    durationChoice === "custom" ? Number(customMinutes) : Number(durationChoice);
 
-  const handleSubmit = () => {
-    const next: Errors = {};
-    const nameCheck = validateProjectName(projectName);
-    if (!nameCheck.ok) next.projectName = { message: nameCheck.message! };
-    if (!projectType) next.projectType = "Choose the kind of work this is.";
-    let plannedMinutes = Number(durationChoice);
-    if (durationChoice === "custom") {
-      const customCheck = validateCustomMinutes(customMinutes);
-      if (!customCheck.ok) next.duration = customCheck.message;
-      else plannedMinutes = Number(customMinutes);
-    }
-    const doneCheck = validateDoneLooksLike(doneLooksLike);
-    if (!doneCheck.ok)
-      next.doneLooksLike = { message: doneCheck.message!, hint: doneCheck.hint };
-    const nextCheck = validateNextPhysicalAction(nextPhysicalAction);
-    if (!nextCheck.ok)
-      next.nextPhysicalAction = {
-        message: nextCheck.message!,
-        hint: nextCheck.hint,
-      };
-    if (!expectedDistraction)
-      next.expectedDistraction =
-        "Name the distraction most likely to knock on the door.";
-
-    setErrors(next);
-    if (Object.values(next).some(Boolean)) return;
-
-    onSubmit({
-      projectName: projectName.trim(),
-      projectType: projectType!,
-      priority,
-      plannedMinutes,
-      doneLooksLike: doneLooksLike.trim(),
-      nextPhysicalAction: nextPhysicalAction.trim(),
-      expectedDistraction: expectedDistraction!,
-      countermeasure: countermeasure.trim(),
-      energyBefore,
-      clarityBefore,
-    });
-  };
-
-  return (
-    <Screen>
-      <p className="font-sans text-xs uppercase tracking-[0.35em] text-stone">
-        Session Setup
-      </p>
-      <h1 className="mt-3 font-serif text-2xl text-ink">Define the work.</h1>
-      <p className="mt-2 text-ink-soft">
-        A block begins with clarity. Vague intentions stay outside the chamber.
-      </p>
-
-      <form
-        className="mt-10 flex flex-col gap-8"
-        onSubmit={(e) => {
-          e.preventDefault();
-          handleSubmit();
-        }}
-        noValidate
-      >
+  const steps: FlowStep[] = [
+    {
+      key: "name",
+      title: "What is the work called?",
+      description: "Name the project this block serves.",
+      body: (
         <TextField
           id="project-name"
           label="Project name"
@@ -170,13 +114,25 @@ export default function SessionSetupForm({
           value={projectName}
           onChange={(v) => {
             setProjectName(v);
-            if (errors.projectName)
-              setErrors((e) => ({ ...e, projectName: undefined }));
+            setNameError(null);
           }}
           placeholder="The novel · The bar exam · The quarterly filing"
-          error={errors.projectName?.message}
+          error={nameError ?? undefined}
         />
-
+      ),
+      validate: () => {
+        const check = validateProjectName(projectName);
+        if (!check.ok) {
+          setNameError(check.message!);
+          return false;
+        }
+        return true;
+      },
+    },
+    {
+      key: "type",
+      title: "What kind of work is it?",
+      body: (
         <RadioCardGroup
           legend="Project type"
           name="project-type"
@@ -184,11 +140,23 @@ export default function SessionSetupForm({
           value={projectType}
           onChange={(v) => {
             setProjectType(v);
-            setErrors((e) => ({ ...e, projectType: undefined }));
+            setTypeError(null);
           }}
-          error={errors.projectType}
+          error={typeError ?? undefined}
         />
-
+      ),
+      validate: () => {
+        if (!projectType) {
+          setTypeError("Choose the kind of work this is.");
+          return false;
+        }
+        return true;
+      },
+    },
+    {
+      key: "priority",
+      title: "How sacred is this work?",
+      body: (
         <RadioCardGroup
           legend="Priority level"
           name="priority"
@@ -201,7 +169,12 @@ export default function SessionSetupForm({
           value={priority}
           onChange={setPriority}
         />
-
+      ),
+    },
+    {
+      key: "duration",
+      title: "How long will you sit?",
+      body: (
         <fieldset className="flex flex-col gap-1.5">
           <legend className="mb-1.5 font-sans text-sm font-medium text-ink">
             Planned duration
@@ -212,7 +185,7 @@ export default function SessionSetupForm({
                 key={preset.minutes}
                 className={`cursor-pointer rounded-md border px-3.5 py-2 transition-colors duration-150 ${
                   durationChoice === String(preset.minutes)
-                    ? "border-pine bg-pine/[0.06]"
+                    ? "border-jade/70 bg-jade/[0.08]"
                     : "border-line bg-paper hover:border-stone"
                 }`}
               >
@@ -223,7 +196,7 @@ export default function SessionSetupForm({
                   checked={durationChoice === String(preset.minutes)}
                   onChange={() => {
                     setDurationChoice(String(preset.minutes));
-                    setErrors((e) => ({ ...e, duration: undefined }));
+                    setDurationError(null);
                   }}
                   className="peer sr-only"
                 />
@@ -236,7 +209,7 @@ export default function SessionSetupForm({
             <label
               className={`cursor-pointer rounded-md border px-3.5 py-2 transition-colors duration-150 ${
                 durationChoice === "custom"
-                  ? "border-pine bg-pine/[0.06]"
+                  ? "border-jade/70 bg-jade/[0.08]"
                   : "border-line bg-paper hover:border-stone"
               }`}
             >
@@ -269,88 +242,137 @@ export default function SessionSetupForm({
                 value={customMinutes}
                 onChange={(e) => {
                   setCustomMinutes(e.target.value);
-                  setErrors((err) => ({ ...err, duration: undefined }));
+                  setDurationError(null);
                 }}
-                aria-invalid={errors.duration ? true : undefined}
+                aria-invalid={durationError ? true : undefined}
                 aria-describedby={
-                  errors.duration ? "custom-minutes-error" : undefined
+                  durationError ? "custom-minutes-error" : undefined
                 }
                 className="mt-1 w-full rounded-md border border-line bg-paper px-3 py-2 text-base text-ink"
               />
             </div>
           )}
-          {errors.duration && (
-            <p
-              id="custom-minutes-error"
-              className="font-sans text-sm text-clay"
-            >
-              {errors.duration}
+          {durationError && (
+            <p id="custom-minutes-error" className="font-sans text-sm text-clay">
+              {durationError}
             </p>
           )}
         </fieldset>
-
+      ),
+      validate: () => {
+        if (durationChoice !== "custom") return true;
+        const check = validateCustomMinutes(customMinutes);
+        if (!check.ok) {
+          setDurationError(check.message!);
+          return false;
+        }
+        return true;
+      },
+    },
+    {
+      key: "done",
+      title: "What will exist when you rise?",
+      description: "A concrete, visible result. Evidence, not activity.",
+      body: (
         <TextAreaField
           id="done-looks-like"
           label="Done looks like"
           required
-          description="A concrete, visible result. Evidence, not activity."
           value={doneLooksLike}
           onChange={(v) => {
             setDoneLooksLike(v);
-            if (errors.doneLooksLike)
-              setErrors((e) => ({ ...e, doneLooksLike: undefined }));
-          }}
-          onBlur={() => {
-            if (doneLooksLike.trim() !== "") checkDone();
+            setDoneError(null);
           }}
           placeholder="Draft 400 rough words of the opening scene. Read and annotate 8 pages."
-          error={errors.doneLooksLike?.message}
-          errorHint={errors.doneLooksLike?.hint}
+          error={doneError?.message}
+          errorHint={doneError?.hint}
         />
-
+      ),
+      validate: () => {
+        const check = validateDoneLooksLike(doneLooksLike);
+        if (!check.ok) {
+          setDoneError({ message: check.message!, hint: check.hint });
+          return false;
+        }
+        return true;
+      },
+    },
+    {
+      key: "action",
+      title: "What is the first movement?",
+      description:
+        "The first observable movement, click, file, page, or sentence.",
+      body: (
         <TextAreaField
           id="next-physical-action"
           label="Next physical action"
           required
           rows={2}
-          description="The first observable movement, click, file, page, or sentence."
           value={nextPhysicalAction}
           onChange={(v) => {
             setNextPhysicalAction(v);
-            if (errors.nextPhysicalAction)
-              setErrors((e) => ({ ...e, nextPhysicalAction: undefined }));
-          }}
-          onBlur={() => {
-            if (nextPhysicalAction.trim() !== "") checkNext();
+            setActionError(null);
           }}
           placeholder="Open the manuscript. Open VS Code. Pull up the case file."
-          error={errors.nextPhysicalAction?.message}
-          errorHint={errors.nextPhysicalAction?.hint}
+          error={actionError?.message}
+          errorHint={actionError?.hint}
         />
-
-        <RadioCardGroup
-          legend="Expected distraction"
-          name="expected-distraction"
+      ),
+      validate: () => {
+        const check = validateNextPhysicalAction(nextPhysicalAction);
+        if (!check.ok) {
+          setActionError({ message: check.message!, hint: check.hint });
+          return false;
+        }
+        return true;
+      },
+    },
+    {
+      key: "distractions",
+      title: "What will knock at the door?",
+      description: "Choose every distraction you expect. Naming them weakens them.",
+      body: (
+        <CheckboxCardGroup
+          legend="Expected distractions"
           options={EXPECTED_DISTRACTIONS.map((d) => ({ value: d, label: d }))}
-          value={expectedDistraction}
+          values={expectedDistractions}
           onChange={(v) => {
-            setExpectedDistraction(v);
-            setErrors((e) => ({ ...e, expectedDistraction: undefined }));
+            setExpectedDistractions(v);
+            setDistractionError(null);
           }}
-          error={errors.expectedDistraction}
+          error={distractionError ?? undefined}
         />
-
+      ),
+      validate: () => {
+        if (expectedDistractions.length === 0) {
+          setDistractionError(
+            "Name at least one distraction likely to knock.",
+          );
+          return false;
+        }
+        return true;
+      },
+    },
+    {
+      key: "countermeasure",
+      title: "How will you keep it outside?",
+      description: "Your countermeasure — decided now, not in the moment.",
+      body: (
         <TextAreaField
           id="countermeasure"
           label="Countermeasure"
           rows={2}
-          description="How you will keep it outside the chamber."
           value={countermeasure}
           onChange={setCountermeasure}
           placeholder="Phone in another room. Email closed. Only one browser tab open."
         />
-
-        <div className="flex flex-col gap-6 sm:flex-row sm:gap-12">
+      ),
+    },
+    {
+      key: "energy",
+      title: "How is your energy?",
+      body: (
+        <div className="flex justify-center">
           <ScaleInput
             legend="Energy before"
             name="energy-before"
@@ -359,6 +381,14 @@ export default function SessionSetupForm({
             lowLabel="Low"
             highLabel="High"
           />
+        </div>
+      ),
+    },
+    {
+      key: "clarity",
+      title: "How clear is the mind?",
+      body: (
+        <div className="flex justify-center">
           <ScaleInput
             legend="Clarity before"
             name="clarity-before"
@@ -368,14 +398,34 @@ export default function SessionSetupForm({
             highLabel="Clear"
           />
         </div>
+      ),
+    },
+  ];
 
-        <div className="mt-2 flex items-center justify-between border-t border-line pt-6">
-          <Button variant="quiet" onClick={onCancel}>
-            Back to start
-          </Button>
-          <Button type="submit">Review the Block</Button>
-        </div>
-      </form>
-    </Screen>
+  return (
+    <StepFlow
+      kicker="Session Setup"
+      steps={steps}
+      step={step}
+      onStepChange={setStep}
+      completeLabel="Review the Block"
+      onComplete={() =>
+        onSubmit({
+          projectName: projectName.trim(),
+          projectType: projectType!,
+          priority,
+          plannedMinutes: plannedMinutes(),
+          doneLooksLike: doneLooksLike.trim(),
+          nextPhysicalAction: nextPhysicalAction.trim(),
+          expectedDistractions,
+          countermeasure: countermeasure.trim(),
+          energyBefore,
+          clarityBefore,
+        })
+      }
+      onBackFromFirst={onCancel}
+      backFromFirstLabel="Return home"
+      footer={<Mantra rotate className="mx-auto max-w-sm text-sm" />}
+    />
   );
 }

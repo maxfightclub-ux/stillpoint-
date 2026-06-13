@@ -76,7 +76,7 @@ export default function Modal({ title, subtitle, onClose, children }: ModalProps
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="absolute inset-0 bg-ink/30" aria-hidden="true" />
+      <div className="absolute inset-0 bg-black/60" aria-hidden="true" />
       <div
         ref={dialogRef}
         role="dialog"

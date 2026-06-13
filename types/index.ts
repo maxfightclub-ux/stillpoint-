@@ -145,7 +145,8 @@ export interface SessionSetup {
   plannedMinutes: number;
   doneLooksLike: string;
   nextPhysicalAction: string;
-  expectedDistraction: ExpectedDistraction;
+  /** One or more distractions the user expects to knock during the block. */
+  expectedDistractions: ExpectedDistraction[];
   countermeasure: string;
   energyBefore: number;
   clarityBefore: number;

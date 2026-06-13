@@ -3,6 +3,8 @@
 import type { StoredProjectContinuity } from "@/types";
 import Button from "@/components/ui/Button";
 import Screen from "@/components/ui/Screen";
+import Enso from "@/components/zen/Enso";
+import Mantra from "@/components/zen/Mantra";
 
 interface HomeScreenProps {
   continuity: StoredProjectContinuity | null;
@@ -21,12 +23,15 @@ export default function HomeScreen({
 }: HomeScreenProps) {
   return (
     <Screen width="max-w-xl">
-      <div className="flex min-h-[70dvh] flex-col items-center justify-center text-center">
-        <p className="font-sans text-xs uppercase tracking-[0.35em] text-stone">
-          StillPoint
-        </p>
+      <div className="flex min-h-[78dvh] flex-col items-center justify-center text-center">
+        <div className="relative flex items-center justify-center">
+          <Enso className="h-36 w-36 text-jade/70" />
+          <p className="absolute font-sans text-[10px] uppercase tracking-[0.4em] text-stone">
+            StillPoint
+          </p>
+        </div>
 
-        <h1 className="mt-10 max-w-md font-serif text-3xl leading-snug text-ink sm:text-4xl">
+        <h1 className="mt-8 max-w-md font-serif text-3xl leading-snug text-ink sm:text-4xl">
           What deserves your full attention now?
         </h1>
 
@@ -34,14 +39,14 @@ export default function HomeScreen({
           Define the work. Prepare the mind. Protect attention. Close the loop.
         </p>
 
-        <div className="mt-12">
+        <div className="mt-10">
           <Button onClick={onBegin} className="px-8 py-3">
             Enter a Work Chamber
           </Button>
         </div>
 
         {continuity && (
-          <div className="mt-12 w-full max-w-md rounded-md border border-line bg-paper px-5 py-4 text-left">
+          <div className="mt-10 w-full max-w-md rounded-md border border-line bg-paper/80 px-5 py-4 text-left">
             <p className="font-sans text-xs uppercase tracking-widest text-stone">
               Where you left off
             </p>
@@ -52,7 +57,7 @@ export default function HomeScreen({
           </div>
         )}
 
-        <div className="mt-10 flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
           {continuity && (
             <Button variant="quiet" onClick={onResumeParked}>
               Resume Parked Project
@@ -65,6 +70,8 @@ export default function HomeScreen({
             Close the Day
           </Button>
         </div>
+
+        <Mantra rotate className="mt-12 max-w-sm text-sm" />
       </div>
     </Screen>
   );

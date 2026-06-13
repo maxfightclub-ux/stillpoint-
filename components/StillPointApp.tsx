@@ -240,6 +240,12 @@ export default function StillPointApp() {
           sessions={state.sessions}
           onBack={() => dispatch({ type: "GO", to: "home" })}
           onViewSessions={() => dispatch({ type: "GO", to: "history" })}
+          onEditProject={(originalName, edits) =>
+            dispatch({ type: "EDIT_PROJECT", originalName, edits })
+          }
+          onDeleteProject={(projectName) =>
+            dispatch({ type: "DELETE_PROJECT", projectName })
+          }
         />
       );
 

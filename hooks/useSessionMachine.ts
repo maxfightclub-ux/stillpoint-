@@ -18,6 +18,8 @@ import type {
   DeepWorkSession,
   DistractionLog,
   EarlyExitReason,
+  PriorityLevel,
+  ProjectType,
   SessionPhase,
   SessionSetup,
   StoredProjectContinuity,
@@ -26,6 +28,7 @@ import { canTransition } from "@/lib/phases";
 import { createId } from "@/lib/id";
 import {
   clearActiveSession,
+  clearContinuity,
   loadActiveSession,
   loadContinuity,
   loadSessions,
@@ -33,6 +36,13 @@ import {
   saveContinuity,
   saveSessions,
 } from "@/lib/storage";
+
+/** Project-level edits applied across every session of a project. */
+export interface ProjectEdits {
+  projectName: string;
+  projectType: ProjectType;
+  priority: PriorityLevel;
+}
 
 export interface ClosureInput {
   outputProduced: string;
@@ -81,8 +91,32 @@ type Action =
   | { type: "SUBMIT_CLOSURE"; closure: ClosureInput; now: number }
   | { type: "APPEND_CARRIED_THOUGHT"; sessionId: string; text: string }
   | { type: "DELETE_SESSION"; id: string }
+  | { type: "DELETE_PROJECT"; projectName: string }
+  | { type: "EDIT_PROJECT"; originalName: string; edits: ProjectEdits }
   | { type: "CLEAR_SESSIONS" }
   | { type: "GO_HOME" };
+
+/** A project's identity key — the trimmed name, matching summarizeProjects. */
+function projectKey(name: string): string {
+  return name.trim();
+}
+
+/**
+ * Keep the parked-project continuity consistent with the sessions that back
+ * it. If its project no longer has any session (deleted or cleared), drop it —
+ * otherwise Home would offer to resume a project that no longer exists.
+ */
+function reconcileContinuity(
+  continuity: StoredProjectContinuity | null,
+  sessions: DeepWorkSession[],
+): StoredProjectContinuity | null {
+  if (!continuity) return null;
+  const key = projectKey(continuity.projectName);
+  const stillExists = sessions.some(
+    (s) => projectKey(s.setup.projectName) === key,
+  );
+  return stillExists ? continuity : null;
+}
 
 const initialState: AppState = {
   booted: false,
@@ -356,16 +390,71 @@ function reducer(state: AppState, action: Action): AppState {
     }
 
     case "DELETE_SESSION": {
+      const sessions = state.sessions.filter((s) => s.id !== action.id);
       return {
         ...state,
-        sessions: state.sessions.filter((s) => s.id !== action.id),
+        sessions,
+        continuity: reconcileContinuity(state.continuity, sessions),
         lastCompletedId:
           state.lastCompletedId === action.id ? null : state.lastCompletedId,
       };
     }
 
+    case "DELETE_PROJECT": {
+      const key = projectKey(action.projectName);
+      const removed = new Set(
+        state.sessions
+          .filter((s) => projectKey(s.setup.projectName) === key)
+          .map((s) => s.id),
+      );
+      const sessions = state.sessions.filter((s) => !removed.has(s.id));
+      return {
+        ...state,
+        sessions,
+        continuity: reconcileContinuity(state.continuity, sessions),
+        lastCompletedId:
+          state.lastCompletedId && removed.has(state.lastCompletedId)
+            ? null
+            : state.lastCompletedId,
+      };
+    }
+
+    case "EDIT_PROJECT": {
+      const key = projectKey(action.originalName);
+      const { projectType, priority } = action.edits;
+      const newName = action.edits.projectName.trim();
+      const sessions = state.sessions.map((s) =>
+        projectKey(s.setup.projectName) === key
+          ? {
+              ...s,
+              setup: {
+                ...s.setup,
+                projectName: newName,
+                projectType,
+                priority,
+              },
+            }
+          : s,
+      );
+      const continuity =
+        state.continuity && projectKey(state.continuity.projectName) === key
+          ? {
+              ...state.continuity,
+              projectName: newName,
+              projectType,
+              priority,
+            }
+          : state.continuity;
+      return { ...state, sessions, continuity };
+    }
+
     case "CLEAR_SESSIONS": {
-      return { ...state, sessions: [], lastCompletedId: null };
+      return {
+        ...state,
+        sessions: [],
+        continuity: null,
+        lastCompletedId: null,
+      };
     }
 
     case "GO_HOME": {
@@ -417,7 +506,10 @@ export function useSessionMachine() {
 
   useEffect(() => {
     if (!state.booted || !bootedRef.current) return;
+    // Must clear storage when continuity becomes null (e.g. its project was
+    // deleted) — otherwise the stale parked project resurrects on reload.
     if (state.continuity) saveContinuity(state.continuity);
+    else clearContinuity();
   }, [state.booted, state.continuity]);
 
   return { state, dispatch };

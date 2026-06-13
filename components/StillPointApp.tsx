@@ -22,6 +22,7 @@ import ContinueReset from "@/components/transition/ContinueReset";
 import ProjectTransition from "@/components/transition/ProjectTransition";
 import ZenScene from "@/components/zen/ZenScene";
 import HomeButton from "@/components/ui/HomeButton";
+import SoundtrackToggle from "@/components/ui/SoundtrackToggle";
 
 const ROLE_TO_TYPE: Partial<Record<TransitionRole, ProjectType>> = {
   Writer: "Writing",
@@ -269,6 +270,7 @@ export default function StillPointApp() {
         phase={state.phase}
         onHome={() => dispatch({ type: "GO_HOME" })}
       />
+      <SoundtrackToggle />
       {screen}
     </>
   );

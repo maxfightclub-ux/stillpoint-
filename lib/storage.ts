@@ -31,6 +31,7 @@ export const STORAGE_KEYS = {
   sessions: "stillpoint.sessions",
   continuity: "stillpoint.continuity",
   active: "stillpoint.active",
+  soundtrack: "stillpoint.soundtrack",
 } as const;
 
 interface Envelope<T> {
@@ -278,5 +279,15 @@ export function saveActiveSession(active: ActiveSessionState): void {
 
 export function clearActiveSession(): void {
   removeKey(STORAGE_KEYS.active);
+}
+
+/** Whether the ambient soundtrack should play. Defaults on. */
+export function loadSoundtrack(): boolean {
+  const data = readEnvelope(STORAGE_KEYS.soundtrack);
+  return typeof data === "boolean" ? data : true;
+}
+
+export function saveSoundtrack(enabled: boolean): void {
+  writeEnvelope(STORAGE_KEYS.soundtrack, enabled);
 }
 

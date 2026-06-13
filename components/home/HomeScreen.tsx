@@ -3,7 +3,7 @@
 import type { StoredProjectContinuity } from "@/types";
 import Button from "@/components/ui/Button";
 import Screen from "@/components/ui/Screen";
-import Enso from "@/components/zen/Enso";
+import SamuraiMeditation from "@/components/zen/SamuraiMeditation";
 import Mantra from "@/components/zen/Mantra";
 
 interface HomeScreenProps {
@@ -25,13 +25,16 @@ export default function HomeScreen({
 }: HomeScreenProps) {
   return (
     <Screen width="max-w-xl">
-      <div className="flex min-h-[78dvh] flex-col items-center justify-center text-center">
-        <div className="relative flex items-center justify-center">
-          <Enso className="h-36 w-36 text-jade/70" />
-          <p className="absolute font-sans text-[10px] uppercase tracking-[0.4em] text-stone">
-            StillPoint
-          </p>
-        </div>
+      <div className="flex min-h-[80dvh] flex-col items-center justify-center text-center">
+        <p className="font-sans text-xs uppercase tracking-[0.4em] text-stone">
+          StillPoint
+        </p>
+
+        <SamuraiMeditation className="mt-5 w-full max-w-[300px]" />
+
+        <p className="mt-2 font-serif text-2xl italic text-ink-soft">
+          Begin Again
+        </p>
 
         <h1 className="mt-8 max-w-md font-serif text-3xl leading-snug text-ink sm:text-4xl">
           What deserves your full attention now?

@@ -7,10 +7,14 @@
  */
 
 import type { SessionSetup } from "@/types";
+import { useEffect, useRef, useState } from "react";
 import Button from "@/components/ui/Button";
 import Screen from "@/components/ui/Screen";
 import BreathingGuide from "@/components/ritual/BreathingGuide";
+import Enso from "@/components/zen/Enso";
 import Mantra from "@/components/zen/Mantra";
+import { ensureBellReady, playBell } from "@/lib/bell";
+import { randomMantra } from "@/lib/mantras";
 
 interface PreparationRitualProps {
   setup: SessionSetup;
@@ -92,6 +96,49 @@ export default function PreparationRitual({
   const current = steps[clamped];
   const isLast = clamped === steps.length - 1;
 
+  // The threshold: a quote appears, the bell sounds, the chamber opens.
+  const [thresholdQuote, setThresholdQuote] = useState<string | null>(null);
+  const timeouts = useRef<number[]>([]);
+  const enteredRef = useRef(false);
+
+  useEffect(() => {
+    const pending = timeouts.current;
+    return () => pending.forEach((t) => window.clearTimeout(t));
+  }, []);
+
+  const enterNow = () => {
+    if (enteredRef.current) return;
+    enteredRef.current = true;
+    playBell("entry");
+    // Let the strike bloom for a breath before the chamber appears.
+    timeouts.current.push(window.setTimeout(() => onEnterChamber(), 900));
+  };
+
+  const beginThreshold = () => {
+    ensureBellReady(); // unlock audio during the click
+    setThresholdQuote(randomMantra());
+    timeouts.current.push(window.setTimeout(enterNow, 5200));
+  };
+
+  if (thresholdQuote) {
+    return (
+      <main className="flex min-h-dvh flex-col items-center justify-center px-6 text-center">
+        <div className="animate-fade-up flex max-w-lg flex-col items-center">
+          <Enso className="h-24 w-24 text-jade/70" />
+          <p className="mt-8 font-serif text-2xl italic leading-relaxed text-ink">
+            {thresholdQuote}
+          </p>
+          <p className="mt-6 font-sans text-xs uppercase tracking-[0.3em] text-stone">
+            The bell will sound. The chamber will open.
+          </p>
+          <Button variant="quiet" onClick={enterNow} className="mt-10">
+            Enter now
+          </Button>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <Screen width="max-w-xl">
       <div className="flex min-h-[70dvh] flex-col items-center justify-center text-center">
@@ -136,7 +183,7 @@ export default function PreparationRitual({
               Skip the breathing
             </Button>
           ) : isLast ? (
-            <Button onClick={onEnterChamber} className="px-8 py-3">
+            <Button onClick={beginThreshold} className="px-8 py-3">
               Enter the Chamber
             </Button>
           ) : (

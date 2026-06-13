@@ -214,8 +214,3 @@ export interface ActiveSessionState {
   distractions: DistractionLog[];
   blockingEvents: BlockingEvent[];
 }
-
-export interface Settings {
-  /** Optional quiet entry/completion bell. Sound is never required. */
-  bellEnabled: boolean;
-}

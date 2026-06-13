@@ -20,7 +20,6 @@ import type {
   EarlyExitReason,
   SessionPhase,
   SessionSetup,
-  Settings,
   StoredProjectContinuity,
 } from "@/types";
 import { canTransition } from "@/lib/phases";
@@ -30,11 +29,9 @@ import {
   loadActiveSession,
   loadContinuity,
   loadSessions,
-  loadSettings,
   saveActiveSession,
   saveContinuity,
   saveSessions,
-  saveSettings,
 } from "@/lib/storage";
 
 export interface ClosureInput {
@@ -55,7 +52,6 @@ export interface AppState {
   active: ActiveSessionState | null;
   sessions: DeepWorkSession[];
   continuity: StoredProjectContinuity | null;
-  settings: Settings;
   /** Prefill applied the next time Session Setup opens. */
   setupPrefill: Partial<SessionSetup> | null;
   /** The session shown on Block Complete. */
@@ -68,7 +64,6 @@ type Action =
       sessions: DeepWorkSession[];
       continuity: StoredProjectContinuity | null;
       active: ActiveSessionState | null;
-      settings: Settings;
       now: number;
     }
   | { type: "GO"; to: SessionPhase }
@@ -86,8 +81,7 @@ type Action =
   | { type: "SUBMIT_CLOSURE"; closure: ClosureInput; now: number }
   | { type: "APPEND_CARRIED_THOUGHT"; sessionId: string; text: string }
   | { type: "DELETE_SESSION"; id: string }
-  | { type: "CLEAR_SESSIONS" }
-  | { type: "SET_BELL"; enabled: boolean };
+  | { type: "CLEAR_SESSIONS" };
 
 const initialState: AppState = {
   booted: false,
@@ -95,7 +89,6 @@ const initialState: AppState = {
   active: null,
   sessions: [],
   continuity: null,
-  settings: { bellEnabled: false },
   setupPrefill: null,
   lastCompletedId: null,
 };
@@ -124,7 +117,6 @@ function reducer(state: AppState, action: Action): AppState {
         booted: true,
         sessions: action.sessions,
         continuity: action.continuity,
-        settings: action.settings,
       };
       const active = action.active;
       if (!active) return base;
@@ -375,10 +367,6 @@ function reducer(state: AppState, action: Action): AppState {
       return { ...state, sessions: [], lastCompletedId: null };
     }
 
-    case "SET_BELL": {
-      return { ...state, settings: { bellEnabled: action.enabled } };
-    }
-
     default:
       return state;
   }
@@ -395,7 +383,6 @@ export function useSessionMachine() {
       sessions: loadSessions(),
       continuity: loadContinuity(),
       active: loadActiveSession(),
-      settings: loadSettings(),
       now: Date.now(),
     });
   }, []);
@@ -424,11 +411,6 @@ export function useSessionMachine() {
     if (!state.booted || !bootedRef.current) return;
     if (state.continuity) saveContinuity(state.continuity);
   }, [state.booted, state.continuity]);
-
-  useEffect(() => {
-    if (!state.booted || !bootedRef.current) return;
-    saveSettings(state.settings);
-  }, [state.booted, state.settings]);
 
   return { state, dispatch };
 }

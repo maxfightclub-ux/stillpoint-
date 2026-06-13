@@ -14,7 +14,6 @@ import type {
   DeepWorkSession,
   DistractionLog,
   SessionSetup,
-  Settings,
   StoredProjectContinuity,
 } from "@/types";
 import {
@@ -32,7 +31,6 @@ export const STORAGE_KEYS = {
   sessions: "stillpoint.sessions",
   continuity: "stillpoint.continuity",
   active: "stillpoint.active",
-  settings: "stillpoint.settings",
 } as const;
 
 interface Envelope<T> {
@@ -72,11 +70,6 @@ function migrateV1(key: string, data: unknown): unknown {
   if (key === STORAGE_KEYS.active && typeof data === "object" && data !== null) {
     const a = data as Record<string, unknown>;
     return { ...a, setup: migrateSetupV1(a.setup) };
-  }
-  if (key === STORAGE_KEYS.settings) {
-    // v1 defaulted the bell to off; v2 defaults it to on. A stored v1 value
-    // almost certainly reflects the old default, not a choice — reset it.
-    return { bellEnabled: true };
   }
   // Continuity is shape-compatible between v1 and v2.
   return data;
@@ -287,16 +280,3 @@ export function clearActiveSession(): void {
   removeKey(STORAGE_KEYS.active);
 }
 
-const DEFAULT_SETTINGS: Settings = { bellEnabled: true };
-
-export function loadSettings(): Settings {
-  const data = readEnvelope(STORAGE_KEYS.settings);
-  if (isRecord(data) && typeof data.bellEnabled === "boolean") {
-    return { bellEnabled: data.bellEnabled };
-  }
-  return DEFAULT_SETTINGS;
-}
-
-export function saveSettings(settings: Settings): void {
-  writeEnvelope(STORAGE_KEYS.settings, settings);
-}

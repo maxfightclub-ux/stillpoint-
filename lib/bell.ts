@@ -1,10 +1,16 @@
 /**
- * The chamber bell — a synthesized temple-bowl strike for entry and
- * completion.
+ * The chamber bell — a synthesized bonshō (temple bell) strike.
+ *
+ * What makes it sound like a bell rather than a piano note:
+ *  - inharmonic partials (singing-bowl ratios ~1 : 2.76 : 5.18 : 8.16),
+ *    not the harmonic series of a struck string;
+ *  - each partial is a detuned pair, producing the slow beating shimmer
+ *    of bronze;
+ *  - a brief band-passed noise burst for the mallet contact;
+ *  - a deep fundamental and a very long decay.
  *
  * Uses the Web Audio API directly (no assets, no network). Every call is
- * wrapped so that blocked or unavailable audio can never break the app —
- * sound is a courtesy, never a requirement.
+ * wrapped so blocked or unavailable audio can never break the app.
  */
 
 let audioContext: AudioContext | null = null;
@@ -21,33 +27,88 @@ function getContext(): AudioContext | null {
   }
 }
 
-interface Partial {
-  ratio: number;
-  gain: number;
-}
-
-/** A bowl strike: a fundamental with quieter inharmonic partials, slow decay. */
-function strike(ctx: AudioContext, fundamental: number, when: number): void {
-  const partials: Partial[] = [
-    { ratio: 1, gain: 0.5 },
-    { ratio: 2.0, gain: 0.18 },
-    { ratio: 2.92, gain: 0.09 },
-    { ratio: 4.07, gain: 0.04 },
-  ];
-  for (const p of partials) {
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = "sine";
-    osc.frequency.value = fundamental * p.ratio;
-    gain.gain.setValueAtTime(0.0001, when);
-    gain.gain.exponentialRampToValueAtTime(p.gain, when + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.0001, when + 4.5);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(when);
-    osc.stop(when + 4.8);
+/**
+ * Create and resume the AudioContext during a user gesture so that a bell
+ * scheduled moments later (after the quote is shown) is allowed to sound.
+ */
+export function ensureBellReady(): void {
+  try {
+    const ctx = getContext();
+    if (ctx && ctx.state === "suspended") {
+      void ctx.resume().catch(() => {});
+    }
+  } catch {
+    // ignore
   }
 }
+
+interface BellPartial {
+  ratio: number;
+  gain: number;
+  decay: number;
+}
+
+/** Singing-bowl / bonshō partials: inharmonic, long-ringing low modes. */
+const PARTIALS: BellPartial[] = [
+  { ratio: 1.0, gain: 0.5, decay: 11 },
+  { ratio: 2.76, gain: 0.22, decay: 8 },
+  { ratio: 5.18, gain: 0.09, decay: 5.5 },
+  { ratio: 8.16, gain: 0.035, decay: 3.5 },
+];
+
+/** Hz offset between the detuned pair of each partial — the bronze shimmer. */
+const BEAT_HZ = 0.9;
+
+function strike(ctx: AudioContext, fundamental: number, when: number): void {
+  const master = ctx.createGain();
+  master.gain.value = 0.85;
+  master.connect(ctx.destination);
+
+  // Mallet contact: a short band-passed noise thump.
+  const noiseSeconds = 0.09;
+  const buffer = ctx.createBuffer(
+    1,
+    Math.ceil(ctx.sampleRate * noiseSeconds),
+    ctx.sampleRate,
+  );
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < data.length; i++) {
+    data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+  }
+  const noise = ctx.createBufferSource();
+  noise.buffer = buffer;
+  const bandpass = ctx.createBiquadFilter();
+  bandpass.type = "bandpass";
+  bandpass.frequency.value = fundamental * 3;
+  bandpass.Q.value = 0.8;
+  const noiseGain = ctx.createGain();
+  noiseGain.gain.setValueAtTime(0.18, when);
+  noiseGain.gain.exponentialRampToValueAtTime(0.0001, when + noiseSeconds);
+  noise.connect(bandpass);
+  bandpass.connect(noiseGain);
+  noiseGain.connect(master);
+  noise.start(when);
+
+  // The ringing body: detuned pairs of inharmonic partials.
+  for (const partial of PARTIALS) {
+    for (const offset of [-BEAT_HZ / 2, BEAT_HZ / 2]) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = fundamental * partial.ratio + offset;
+      gain.gain.setValueAtTime(0.0001, when);
+      gain.gain.exponentialRampToValueAtTime(partial.gain / 2, when + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, when + partial.decay);
+      osc.connect(gain);
+      gain.connect(master);
+      osc.start(when);
+      osc.stop(when + partial.decay + 0.3);
+    }
+  }
+}
+
+/** Deep bell: G3 fundamental — low enough to feel, high enough for laptops. */
+const FUNDAMENTAL = 196;
 
 export function playBell(kind: "entry" | "completion"): void {
   try {
@@ -56,13 +117,10 @@ export function playBell(kind: "entry" | "completion"): void {
     const ring = () => {
       try {
         const now = ctx.currentTime;
-        if (kind === "entry") {
-          // One low strike: the chamber opens.
-          strike(ctx, 293.66, now);
-        } else {
-          // Two strikes, the second a fifth above: the work is complete.
-          strike(ctx, 293.66, now);
-          strike(ctx, 440, now + 1.4);
+        // Temple bells re-strike the same deep note; completion strikes twice.
+        strike(ctx, FUNDAMENTAL, now);
+        if (kind === "completion") {
+          strike(ctx, FUNDAMENTAL, now + 2.4);
         }
       } catch {
         // ignore

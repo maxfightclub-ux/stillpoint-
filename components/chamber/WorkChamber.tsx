@@ -18,6 +18,7 @@ import type {
 import { useChamberTimer } from "@/hooks/useChamberTimer";
 import { formatClock } from "@/lib/time";
 import { playBell } from "@/lib/bell";
+import { randomMantra } from "@/lib/mantras";
 import Button from "@/components/ui/Button";
 import DistractionCaptureModal from "@/components/chamber/DistractionCaptureModal";
 import BlockedModal from "@/components/chamber/BlockedModal";
@@ -29,8 +30,6 @@ type OpenModal = "distraction" | "blocked" | "exit" | null;
 
 interface WorkChamberProps {
   active: ActiveSessionState;
-  bellEnabled: boolean;
-  onToggleBell: (enabled: boolean) => void;
   onCaptureDistraction: (
     type: DistractionType,
     description: string,
@@ -49,8 +48,6 @@ interface WorkChamberProps {
 
 export default function WorkChamber({
   active,
-  bellEnabled,
-  onToggleBell,
   onCaptureDistraction,
   onRecordBlocking,
   onCommitMicroAction,
@@ -58,26 +55,27 @@ export default function WorkChamber({
 }: WorkChamberProps) {
   const [openModal, setOpenModal] = useState<OpenModal>(null);
   const [parkedNotice, setParkedNotice] = useState(false);
-  const [completing, setCompleting] = useState(false);
+  const [completionQuote, setCompletionQuote] = useState<string | null>(null);
   const noticeTimeout = useRef<number | null>(null);
-  const completeTimeout = useRef<number | null>(null);
+  const completeTimeouts = useRef<number[]>([]);
 
   const totalSeconds = active.plannedSeconds + active.extendedSeconds;
 
   const clock = useChamberTimer(active.chamberEnteredAt, totalSeconds, () => {
-    // Subtle completion: close any modal, show a quiet cue, then advance.
+    // Completion: close any modal, show the quote, ring the bell, advance.
     setOpenModal(null);
-    setCompleting(true);
-    if (bellEnabled) playBell("completion");
-    completeTimeout.current = window.setTimeout(() => {
-      onEnd(null, true);
-    }, 2000);
+    setCompletionQuote(randomMantra());
+    completeTimeouts.current.push(
+      window.setTimeout(() => playBell("completion"), 900),
+      window.setTimeout(() => onEnd(null, true), 6200),
+    );
   });
 
   useEffect(() => {
+    const pending = completeTimeouts.current;
     return () => {
       if (noticeTimeout.current) window.clearTimeout(noticeTimeout.current);
-      if (completeTimeout.current) window.clearTimeout(completeTimeout.current);
+      pending.forEach((t) => window.clearTimeout(t));
     };
   }, []);
 
@@ -111,32 +109,31 @@ export default function WorkChamber({
     );
   };
 
-  if (completing) {
+  if (completionQuote) {
     return (
       <main className="flex min-h-dvh flex-col items-center justify-center px-6 text-center">
-        <Enso className="h-28 w-28 text-jade/80" />
-        <p className="mt-6 font-serif text-3xl text-jade" role="status">
-          The block is complete.
-        </p>
-        <p className="mt-3 text-ink-soft">Time to record the evidence.</p>
+        <div className="animate-fade-up flex max-w-lg flex-col items-center">
+          <Enso className="h-28 w-28 text-jade/80" />
+          <p className="mt-8 font-serif text-2xl italic leading-relaxed text-ink">
+            {completionQuote}
+          </p>
+          <p className="mt-8 font-serif text-xl text-jade" role="status">
+            The block is complete.
+          </p>
+          <p className="mt-2 text-sm text-ink-soft">
+            The bell sounds. Time to record the evidence.
+          </p>
+        </div>
       </main>
     );
   }
 
   return (
     <main className="flex min-h-dvh flex-col items-center justify-between px-6 py-8">
-      <div className="flex w-full max-w-2xl items-center justify-between">
+      <div className="flex w-full max-w-2xl items-center justify-center">
         <p className="font-sans text-sm text-stone">
           {active.setup.projectName}
         </p>
-        <button
-          type="button"
-          onClick={() => onToggleBell(!bellEnabled)}
-          aria-pressed={bellEnabled}
-          className="rounded font-sans text-xs tracking-wide text-stone transition-colors hover:text-ink-soft"
-        >
-          Bell {bellEnabled ? "on" : "off"}
-        </button>
       </div>
 
       <div className="flex flex-col items-center text-center">

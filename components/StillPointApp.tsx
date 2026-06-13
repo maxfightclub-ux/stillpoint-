@@ -8,7 +8,6 @@
 import type { ProjectType, TransitionRole } from "@/types";
 import { useSessionMachine } from "@/hooks/useSessionMachine";
 import { createId } from "@/lib/id";
-import { playBell } from "@/lib/bell";
 import HomeScreen from "@/components/home/HomeScreen";
 import SessionSetupForm from "@/components/session/SessionSetupForm";
 import SetupReview from "@/components/session/SetupReview";
@@ -97,10 +96,9 @@ export default function StillPointApp() {
           step={state.active.ritualStep}
           onStepChange={(step) => dispatch({ type: "SET_RITUAL_STEP", step })}
           onBackToReview={() => dispatch({ type: "RITUAL_BACK" })}
-          onEnterChamber={() => {
-            if (state.settings.bellEnabled) playBell("entry");
-            dispatch({ type: "ENTER_CHAMBER", now: Date.now() });
-          }}
+          onEnterChamber={() =>
+            dispatch({ type: "ENTER_CHAMBER", now: Date.now() })
+          }
         />
       );
 
@@ -109,11 +107,6 @@ export default function StillPointApp() {
       return (
         <WorkChamber
           active={state.active}
-          bellEnabled={state.settings.bellEnabled}
-          onToggleBell={(enabled) => {
-            dispatch({ type: "SET_BELL", enabled });
-            if (enabled) playBell("entry");
-          }}
           onCaptureDistraction={(type, description, obeyed, elapsedSeconds) =>
             dispatch({
               type: "CAPTURE_DISTRACTION",

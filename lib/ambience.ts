@@ -21,6 +21,11 @@ let running = false;
 let birdTimer: number | null = null;
 let bubbleTimer: number | null = null;
 let suspendTimer: number | null = null;
+// The user's intended state. Because startAmbience awaits context.resume(), a
+// stop can land mid-start; this flag lets the start's continuation bail so the
+// most recent intent always wins (otherwise muting can be undone by an
+// in-flight start — the "mute does nothing" bug).
+let intendedOn = false;
 
 const TARGET_VOLUME = 0.42;
 
@@ -179,11 +184,17 @@ function scheduleBirds(): void {
   birdTimer = window.setTimeout(scheduleBirds, next);
 }
 
-/** Begin (or resume) the soundtrack. Safe to call repeatedly. */
-export async function startAmbience(): Promise<void> {
+/**
+ * Begin (or resume) the soundtrack. Safe to call repeatedly. Resolves to true
+ * only when the context is actually running (audible) — browsers keep it
+ * suspended until a user gesture, so callers use this to know whether to keep
+ * waiting for a gesture.
+ */
+export async function startAmbience(): Promise<boolean> {
   try {
+    intendedOn = true;
     const context = getContext();
-    if (!context) return;
+    if (!context) return false;
     if (suspendTimer !== null) {
       window.clearTimeout(suspendTimer);
       suspendTimer = null;
@@ -195,6 +206,8 @@ export async function startAmbience(): Promise<void> {
     if (context.state === "suspended") {
       await context.resume().catch(() => {});
     }
+    // A stop landed while we were resuming — honour the newer intent.
+    if (!intendedOn) return false;
     running = true;
     if (master) {
       const now = context.currentTime;
@@ -208,14 +221,17 @@ export async function startAmbience(): Promise<void> {
     if (birdTimer === null) {
       birdTimer = window.setTimeout(scheduleBirds, 1500 + Math.random() * 2500);
     }
+    return context.state === "running";
   } catch {
     // Audio blocked or unsupported — silently do nothing.
+    return false;
   }
 }
 
 /** Fade the soundtrack out and quiet the context to save CPU. */
 export function stopAmbience(): void {
   try {
+    intendedOn = false;
     running = false;
     if (birdTimer !== null) {
       window.clearTimeout(birdTimer);
@@ -234,7 +250,7 @@ export function stopAmbience(): void {
     // Suspend after the fade so nothing keeps the CPU busy.
     suspendTimer = window.setTimeout(() => {
       try {
-        if (!running && context.state === "running") {
+        if (!intendedOn && context.state === "running") {
           void context.suspend().catch(() => {});
         }
       } catch {

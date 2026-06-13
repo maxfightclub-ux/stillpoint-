@@ -11,7 +11,7 @@
  * works.
  */
 
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { loadSoundtrack, saveSoundtrack } from "@/lib/storage";
 import { startAmbience, stopAmbience } from "@/lib/ambience";
 
@@ -44,25 +44,35 @@ function setStore(value: boolean): void {
 
 export function useSoundtrack() {
   const enabled = useSyncExternalStore(subscribe, snapshot, serverSnapshot);
-  const armed = useRef(false);
 
-  // When the soundtrack is on, start it (browsers may hold it until the first
-  // gesture, so arm a one-shot starter too). Runs once.
+  // When the soundtrack is on, start it. Browsers keep audio suspended until a
+  // user gesture, so also listen for the first gesture — but keep listening
+  // until the audio is *confirmed* running, and let the effect's own
+  // add/cleanup lifecycle re-arm (StrictMode-safe; no persistent latch).
   useEffect(() => {
-    if (!enabled || armed.current) return;
-    armed.current = true;
-    void startAmbience();
+    if (!enabled) return;
+
     const onGesture = () => {
-      if (snapshot()) void startAmbience();
+      if (!snapshot()) {
+        stopListening();
+        return;
+      }
+      void startAmbience().then((started) => {
+        if (started) stopListening();
+      });
+    };
+    const stopListening = () => {
       window.removeEventListener("pointerdown", onGesture);
       window.removeEventListener("keydown", onGesture);
     };
+
+    // Eager attempt; if the browser holds it suspended, the listeners remain.
+    void startAmbience().then((started) => {
+      if (started) stopListening();
+    });
     window.addEventListener("pointerdown", onGesture);
     window.addEventListener("keydown", onGesture);
-    return () => {
-      window.removeEventListener("pointerdown", onGesture);
-      window.removeEventListener("keydown", onGesture);
-    };
+    return stopListening;
   }, [enabled]);
 
   const toggle = () => {

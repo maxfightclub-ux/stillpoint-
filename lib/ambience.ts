@@ -70,69 +70,103 @@ function buildGraph(context: AudioContext): void {
   master.gain.value = 0;
   master.connect(context.destination);
 
-  /* The stream — brown noise, warm and flowing. */
-  const stream = loopNoise(context, 4, "brown");
-  const streamHP = context.createBiquadFilter();
-  streamHP.type = "highpass";
-  streamHP.frequency.value = 170;
-  const streamLP = context.createBiquadFilter();
-  streamLP.type = "lowpass";
-  streamLP.frequency.value = 1500;
-  streamLP.Q.value = 0.4;
-  const streamGain = context.createGain();
-  streamGain.gain.value = 0.55;
-  stream.connect(streamHP);
-  streamHP.connect(streamLP);
-  streamLP.connect(streamGain);
-  streamGain.connect(master);
-  // A slow babble: gently modulate the cutoff.
-  const babble = context.createOscillator();
-  babble.frequency.value = 0.13;
-  const babbleDepth = context.createGain();
-  babbleDepth.gain.value = 350;
-  babble.connect(babbleDepth);
-  babbleDepth.connect(streamLP.frequency);
-  babble.start();
-  stream.start();
+  // One white-noise source feeds every water layer. No brown noise — its deep
+  // rumble is what made the old version sound like the ocean.
+  const noise = loopNoise(context, 6, "white");
 
-  /* The trickle — a brighter band of water sparkle. */
-  const trickle = loopNoise(context, 3, "white");
-  const trickleBP = context.createBiquadFilter();
-  trickleBP.type = "bandpass";
-  trickleBP.frequency.value = 3200;
-  trickleBP.Q.value = 0.8;
-  const trickleGain = context.createGain();
-  trickleGain.gain.value = 0.05;
-  trickle.connect(trickleBP);
-  trickleBP.connect(trickleGain);
-  trickleGain.connect(master);
+  /* Water bed — a soft band of mid water, lows and harsh highs filtered out so
+     it never reads as a low ocean wash or a high hiss. Kept quiet. */
+  const bedHP = context.createBiquadFilter();
+  bedHP.type = "highpass";
+  bedHP.frequency.value = 380;
+  const bedLP = context.createBiquadFilter();
+  bedLP.type = "lowpass";
+  bedLP.frequency.value = 2200;
+  const bedGain = context.createGain();
+  bedGain.gain.value = 0.06;
+  noise.connect(bedHP);
+  bedHP.connect(bedLP);
+  bedLP.connect(bedGain);
+  bedGain.connect(master);
+
+  /* The babble — a resonant band whose centre wanders quickly, which is what
+     gives moving water its burbling, rolling-brook character. Two LFOs at
+     different rates sum into the cutoff so the motion never feels periodic. */
+  const burbleBP = context.createBiquadFilter();
+  burbleBP.type = "bandpass";
+  burbleBP.frequency.value = 760;
+  burbleBP.Q.value = 2.4;
+  const burbleGain = context.createGain();
+  burbleGain.gain.value = 0.12;
+  noise.connect(burbleBP);
+  burbleBP.connect(burbleGain);
+  burbleGain.connect(master);
+
+  const burble1 = context.createOscillator();
+  burble1.type = "sine";
+  burble1.frequency.value = 0.7;
+  const burble1Depth = context.createGain();
+  burble1Depth.gain.value = 300;
+  burble1.connect(burble1Depth);
+  burble1Depth.connect(burbleBP.frequency);
+  burble1.start();
+
+  const burble2 = context.createOscillator();
+  burble2.type = "sine";
+  burble2.frequency.value = 1.9;
+  const burble2Depth = context.createGain();
+  burble2Depth.gain.value = 170;
+  burble2.connect(burble2Depth);
+  burble2Depth.connect(burbleBP.frequency);
+  burble2.start();
+
+  // A slow swell so the brook gently rises and falls, like water over stones.
+  const roll = context.createOscillator();
+  roll.type = "sine";
+  roll.frequency.value = 0.33;
+  const rollDepth = context.createGain();
+  rollDepth.gain.value = 0.05;
+  roll.connect(rollDepth);
+  rollDepth.connect(burbleGain.gain);
+  roll.start();
+
+  /* Trickle — a faint high sparkle of droplets, very quiet so it adds light
+     without hiss. */
+  const sparkBP = context.createBiquadFilter();
+  sparkBP.type = "bandpass";
+  sparkBP.frequency.value = 2600;
+  sparkBP.Q.value = 2.2;
+  const sparkGain = context.createGain();
+  sparkGain.gain.value = 0.016;
+  noise.connect(sparkBP);
+  sparkBP.connect(sparkGain);
+  sparkGain.connect(master);
   const shimmer = context.createOscillator();
-  shimmer.frequency.value = 0.07;
+  shimmer.frequency.value = 0.6;
   const shimmerDepth = context.createGain();
-  shimmerDepth.gain.value = 0.035;
+  shimmerDepth.gain.value = 0.012;
   shimmer.connect(shimmerDepth);
-  shimmerDepth.connect(trickleGain.gain);
+  shimmerDepth.connect(sparkGain.gain);
   shimmer.start();
-  trickle.start();
 
-  /* The forest air — a low, breathing wind bed. */
-  const wind = loopNoise(context, 5, "white");
+  /* The forest air — a low, breathing wind bed, kept gentle. */
   const windLP = context.createBiquadFilter();
   windLP.type = "lowpass";
-  windLP.frequency.value = 480;
+  windLP.frequency.value = 420;
   const windGain = context.createGain();
-  windGain.gain.value = 0.05;
-  wind.connect(windLP);
+  windGain.gain.value = 0.03;
+  noise.connect(windLP);
   windLP.connect(windGain);
   windGain.connect(master);
   const breath = context.createOscillator();
   breath.frequency.value = 0.05;
   const breathDepth = context.createGain();
-  breathDepth.gain.value = 0.04;
+  breathDepth.gain.value = 0.02;
   breath.connect(breathDepth);
   breathDepth.connect(windGain.gain);
   breath.start();
-  wind.start();
+
+  noise.start();
 }
 
 /** A single short bird call — a few swept notes, softly panned. */
@@ -160,7 +194,7 @@ function chirp(context: AudioContext, out: AudioNode): void {
     osc.frequency.exponentialRampToValueAtTime(f * 0.88, t + 0.12);
     const gain = context.createGain();
     gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.exponentialRampToValueAtTime(0.045, t + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.11, t + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
     osc.connect(gain);
     gain.connect(dest);
@@ -176,8 +210,8 @@ function scheduleBirds(): void {
   } catch {
     // ignore a single failed call
   }
-  // Sparse and unhurried: the next bird in 2.5–9 seconds.
-  const next = 2500 + Math.random() * 6500;
+  // Sparse but present: the next bird in 2–6.5 seconds.
+  const next = 2000 + Math.random() * 4500;
   birdTimer = window.setTimeout(scheduleBirds, next);
 }
 

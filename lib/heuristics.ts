@@ -6,7 +6,7 @@ import type {
   PriorityLevel,
   ProjectType,
 } from "@/types";
-import { isSameLocalDay } from "@/lib/time";
+import { isSameLocalDay, localDayKey } from "@/lib/time";
 
 export interface DailySummary {
   sessions: DeepWorkSession[];
@@ -77,6 +77,18 @@ export function mostCommonDistraction(
   return bestCount >= 2 ? best : null;
 }
 
+/** One calendar day's worth of work on a project. */
+export interface ProjectDay {
+  /** The most recent session's endedAt that day — a representative date. */
+  date: number;
+  /** Total worked minutes that day. */
+  totalMinutes: number;
+  distractionsCaptured: number;
+  distractionsObeyed: number;
+  /** That day's sessions, newest-first. */
+  sessions: DeepWorkSession[];
+}
+
 /** A project's accumulated record: total time spent and the date of each session. */
 export interface ProjectSummary {
   /** The grouping identity — the trimmed project name (case preserved). */
@@ -90,8 +102,44 @@ export interface ProjectSummary {
   sessionCount: number;
   firstWorkedAt: number;
   lastWorkedAt: number;
+  /** Distractions captured across every session on this project. */
+  distractionsCaptured: number;
+  /** Of those, how many were followed rather than parked. */
+  distractionsObeyed: number;
+  /** Work grouped by calendar day, newest day first. */
+  days: ProjectDay[];
   /** The project's sessions, pre-sorted newest-first by endedAt. */
   sessions: DeepWorkSession[];
+}
+
+function countCaptured(group: DeepWorkSession[]): number {
+  return group.reduce((n, s) => n + s.distractions.length, 0);
+}
+
+function countObeyed(group: DeepWorkSession[]): number {
+  return group.reduce(
+    (n, s) => n + s.distractions.filter((d) => d.obeyed).length,
+    0,
+  );
+}
+
+/** Group a project's (newest-first) sessions into calendar days, newest first. */
+function groupByDay(newestFirst: DeepWorkSession[]): ProjectDay[] {
+  const dayMap = new Map<string, DeepWorkSession[]>();
+  for (const session of newestFirst) {
+    const key = localDayKey(session.endedAt);
+    const existing = dayMap.get(key);
+    if (existing) existing.push(session);
+    else dayMap.set(key, [session]);
+  }
+  // Insertion order follows newestFirst, so days come out newest-first.
+  return Array.from(dayMap.values()).map((daySessions) => ({
+    date: daySessions[0].endedAt,
+    totalMinutes: daySessions.reduce((sum, s) => sum + s.actualMinutes, 0),
+    distractionsCaptured: countCaptured(daySessions),
+    distractionsObeyed: countObeyed(daySessions),
+    sessions: daySessions,
+  }));
 }
 
 /**
@@ -131,6 +179,9 @@ export function summarizeProjects(
         Infinity,
       ),
       lastWorkedAt: mostRecent.endedAt,
+      distractionsCaptured: countCaptured(group),
+      distractionsObeyed: countObeyed(group),
+      days: groupByDay(newestFirst),
       sessions: newestFirst,
     });
   }

@@ -61,35 +61,80 @@ function ProjectDetail({
       <dl className="mt-6 rounded-md border border-line bg-paper px-6 py-2">
         <Row term="Project type">{project.projectType}</Row>
         <Row term="Priority">{project.priority}</Row>
+        <Row term="Days worked">{project.days.length}</Row>
         <Row term="First worked">{formatDate(project.firstWorkedAt)}</Row>
         <Row term="Most recent">{formatDate(project.lastWorkedAt)}</Row>
+        <Row term="Distractions">
+          {project.distractionsCaptured === 0 ? (
+            <span className="text-stone">None captured</span>
+          ) : (
+            <>
+              {project.distractionsCaptured} captured ·{" "}
+              {project.distractionsObeyed} followed
+            </>
+          )}
+        </Row>
       </dl>
 
       <div className="mt-8">
-        <h3 className="font-sans text-sm font-medium text-ink">Each session</h3>
+        <h3 className="font-sans text-sm font-medium text-ink">
+          Time by date
+        </h3>
         <ul className="mt-4 flex flex-col">
-          {project.sessions.map((s, i) => {
-            const last = i === project.sessions.length - 1;
+          {project.days.map((day, i) => {
+            const last = i === project.days.length - 1;
             return (
-              <li key={s.id} className="flex gap-4">
+              <li key={day.date} className="flex gap-4">
                 <div
                   className="flex flex-col items-center"
                   aria-hidden="true"
                 >
-                  <span className="mt-1.5 size-2 shrink-0 rounded-full border border-stone bg-parchment" />
+                  <span className="mt-1.5 size-2.5 shrink-0 rounded-full border border-jade/60 bg-parchment" />
                   {!last && <span className="w-px flex-1 bg-line" />}
                 </div>
-                <div className={last ? "" : "pb-5"}>
-                  <p className="text-ink">{formatDateTime(s.endedAt)}</p>
-                  <p className="mt-0.5 font-sans text-sm text-stone">
-                    {formatMinutes(s.actualMinutes)} · {s.completionStatus}
-                    {s.earlyExitReason && " · ended early"}
-                  </p>
-                  {s.outputProduced && (
-                    <p className="mt-1 text-sm text-ink-soft">
-                      {s.outputProduced}
+                <div className={last ? "min-w-0 flex-1" : "min-w-0 flex-1 pb-6"}>
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
+                    <p className="font-serif text-lg text-ink">
+                      {formatDate(day.date)}
                     </p>
-                  )}
+                    <p className="font-serif text-ink tabular-nums">
+                      {formatDuration(day.totalMinutes)}
+                    </p>
+                  </div>
+                  <p className="mt-0.5 font-sans text-xs text-stone">
+                    {day.sessions.length} session
+                    {day.sessions.length === 1 ? "" : "s"}
+                    {day.distractionsCaptured > 0 &&
+                      ` · ${day.distractionsCaptured} distraction${
+                        day.distractionsCaptured === 1 ? "" : "s"
+                      } captured · ${day.distractionsObeyed} followed`}
+                  </p>
+
+                  <ul className="mt-2 flex flex-col gap-2">
+                    {day.sessions.map((s) => (
+                      <li
+                        key={s.id}
+                        className="rounded-md border border-line bg-paper px-4 py-3 text-sm"
+                      >
+                        <span className="font-sans text-stone">
+                          {formatDateTime(s.endedAt)} ·{" "}
+                          {formatMinutes(s.actualMinutes)} ·{" "}
+                          {s.completionStatus}
+                          {s.earlyExitReason && " · ended early"}
+                        </span>
+                        {s.distractions.length > 0 && (
+                          <span className="font-sans text-stone">
+                            {" · "}
+                            {s.distractions.length} distraction
+                            {s.distractions.length === 1 ? "" : "s"}
+                          </span>
+                        )}
+                        {s.outputProduced && (
+                          <p className="mt-1 text-ink">{s.outputProduced}</p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               </li>
             );

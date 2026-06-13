@@ -22,6 +22,18 @@ export default function Modal({ title, subtitle, onClose, children }: ModalProps
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
 
+  // Read the latest onClose without making it an effect dependency. If the
+  // parent re-renders frequently (e.g. the chamber's per-second timer tick)
+  // and passes a fresh onClose each time, the focus-setup effect below must
+  // NOT re-run — otherwise it steals focus back into the dialog every tick and
+  // the user can never type into a field.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  // Mount once: set initial focus, trap Tab, handle Escape, lock scroll, and
+  // restore focus on unmount.
   useEffect(() => {
     const previouslyFocused = document.activeElement as HTMLElement | null;
     const dialog = dialogRef.current;
@@ -36,7 +48,7 @@ export default function Modal({ title, subtitle, onClose, children }: ModalProps
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (e.key !== "Tab") return;
@@ -66,7 +78,7 @@ export default function Modal({ title, subtitle, onClose, children }: ModalProps
       document.documentElement.style.overflow = previousOverflow;
       previouslyFocused?.focus?.();
     };
-  }, [onClose]);
+  }, []);
 
   return (
     <div

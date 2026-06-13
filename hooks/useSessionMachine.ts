@@ -81,7 +81,8 @@ type Action =
   | { type: "SUBMIT_CLOSURE"; closure: ClosureInput; now: number }
   | { type: "APPEND_CARRIED_THOUGHT"; sessionId: string; text: string }
   | { type: "DELETE_SESSION"; id: string }
-  | { type: "CLEAR_SESSIONS" };
+  | { type: "CLEAR_SESSIONS" }
+  | { type: "GO_HOME" };
 
 const initialState: AppState = {
   booted: false,
@@ -365,6 +366,13 @@ function reducer(state: AppState, action: Action): AppState {
 
     case "CLEAR_SESSIONS": {
       return { ...state, sessions: [], lastCompletedId: null };
+    }
+
+    case "GO_HOME": {
+      // A deliberate escape hatch available from every screen. It bypasses the
+      // transition map (like BOOT/restore) and discards any in-flight session —
+      // the caller is responsible for confirming when work would be lost.
+      return { ...state, phase: "home", active: null, setupPrefill: null };
     }
 
     default:

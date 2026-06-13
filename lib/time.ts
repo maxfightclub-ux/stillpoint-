@@ -45,6 +45,12 @@ export function formatDate(timestamp: number): string {
   });
 }
 
+/** A stable key for the local calendar day a timestamp falls on. */
+export function localDayKey(timestamp: number): string {
+  const d = new Date(timestamp);
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+
 /** True when both timestamps fall on the same local calendar day. */
 export function isSameLocalDay(a: number, b: number): boolean {
   const da = new Date(a);

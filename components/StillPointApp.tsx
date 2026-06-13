@@ -21,6 +21,7 @@ import DailyClosure from "@/components/daily/DailyClosure";
 import ContinueReset from "@/components/transition/ContinueReset";
 import ProjectTransition from "@/components/transition/ProjectTransition";
 import ZenScene from "@/components/zen/ZenScene";
+import HomeButton from "@/components/ui/HomeButton";
 
 const ROLE_TO_TYPE: Partial<Record<TransitionRole, ProjectType>> = {
   Writer: "Writing",
@@ -258,6 +259,10 @@ export default function StillPointApp() {
   return (
     <>
       <ZenScene />
+      <HomeButton
+        phase={state.phase}
+        onHome={() => dispatch({ type: "GO_HOME" })}
+      />
       {screen}
     </>
   );

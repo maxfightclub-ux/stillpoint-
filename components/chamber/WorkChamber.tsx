@@ -1,0 +1,241 @@
+"use client";
+
+/**
+ * The Work Chamber — the quietest screen in the app.
+ *
+ * Shows only: project name, countdown, the defined result, the next physical
+ * action, and three quiet controls. No navigation, no statistics, no
+ * exhortation. The countdown derives from timestamps, so backgrounding the
+ * tab or refreshing never corrupts it.
+ */
+
+import { useEffect, useRef, useState } from "react";
+import type {
+  ActiveSessionState,
+  DistractionType,
+  EarlyExitReason,
+} from "@/types";
+import { useChamberTimer } from "@/hooks/useChamberTimer";
+import { formatClock } from "@/lib/time";
+import { playBell } from "@/lib/bell";
+import Button from "@/components/ui/Button";
+import DistractionCaptureModal from "@/components/chamber/DistractionCaptureModal";
+import BlockedModal from "@/components/chamber/BlockedModal";
+import EarlyExitModal from "@/components/chamber/EarlyExitModal";
+
+type OpenModal = "distraction" | "blocked" | "exit" | null;
+
+interface WorkChamberProps {
+  active: ActiveSessionState;
+  bellEnabled: boolean;
+  onToggleBell: (enabled: boolean) => void;
+  onCaptureDistraction: (
+    type: DistractionType,
+    description: string,
+    obeyed: boolean,
+    elapsedSeconds: number,
+  ) => void;
+  onRecordBlocking: (
+    description: string,
+    resolution: "redefined-action" | "returned-to-work" | "moved-to-closure",
+    elapsedSeconds: number,
+    newNextAction?: string,
+  ) => void;
+  onCommitMicroAction: (text: string) => void;
+  onEnd: (reason: EarlyExitReason | null, expired: boolean) => void;
+}
+
+export default function WorkChamber({
+  active,
+  bellEnabled,
+  onToggleBell,
+  onCaptureDistraction,
+  onRecordBlocking,
+  onCommitMicroAction,
+  onEnd,
+}: WorkChamberProps) {
+  const [openModal, setOpenModal] = useState<OpenModal>(null);
+  const [parkedNotice, setParkedNotice] = useState(false);
+  const [completing, setCompleting] = useState(false);
+  const noticeTimeout = useRef<number | null>(null);
+  const completeTimeout = useRef<number | null>(null);
+
+  const totalSeconds = active.plannedSeconds + active.extendedSeconds;
+
+  const clock = useChamberTimer(active.chamberEnteredAt, totalSeconds, () => {
+    // Subtle completion: close any modal, show a quiet cue, then advance.
+    setOpenModal(null);
+    setCompleting(true);
+    if (bellEnabled) playBell("completion");
+    completeTimeout.current = window.setTimeout(() => {
+      onEnd(null, true);
+    }, 2000);
+  });
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimeout.current) window.clearTimeout(noticeTimeout.current);
+      if (completeTimeout.current) window.clearTimeout(completeTimeout.current);
+    };
+  }, []);
+
+  // Sparse, screen-reader-friendly time announcements: every ten minutes,
+  // at five minutes, and at one minute remaining.
+  const remainingMinutes = Math.ceil(clock.remainingSeconds / 60);
+  const announceAt =
+    remainingMinutes > 0 &&
+    (remainingMinutes % 10 === 0 ||
+      remainingMinutes === 5 ||
+      remainingMinutes === 1)
+      ? remainingMinutes
+      : null;
+  const lastAnnounced = useRef<number | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+  useEffect(() => {
+    if (announceAt !== null && lastAnnounced.current !== announceAt) {
+      lastAnnounced.current = announceAt;
+      setAnnouncement(
+        `${announceAt} minute${announceAt === 1 ? "" : "s"} remaining.`,
+      );
+    }
+  }, [announceAt]);
+
+  const showParked = () => {
+    setParkedNotice(true);
+    if (noticeTimeout.current) window.clearTimeout(noticeTimeout.current);
+    noticeTimeout.current = window.setTimeout(
+      () => setParkedNotice(false),
+      2400,
+    );
+  };
+
+  if (completing) {
+    return (
+      <main className="flex min-h-dvh flex-col items-center justify-center px-6 text-center">
+        <p className="font-serif text-3xl text-pine" role="status">
+          The block is complete.
+        </p>
+        <p className="mt-3 text-ink-soft">Time to record the evidence.</p>
+      </main>
+    );
+  }
+
+  return (
+    <main className="flex min-h-dvh flex-col items-center justify-between px-6 py-8">
+      <div className="flex w-full max-w-2xl items-center justify-between">
+        <p className="font-sans text-sm text-stone">
+          {active.setup.projectName}
+        </p>
+        <button
+          type="button"
+          onClick={() => onToggleBell(!bellEnabled)}
+          aria-pressed={bellEnabled}
+          className="rounded font-sans text-xs tracking-wide text-stone transition-colors hover:text-ink-soft"
+        >
+          Bell {bellEnabled ? "on" : "off"}
+        </button>
+      </div>
+
+      <div className="flex flex-col items-center text-center">
+        <p
+          className="font-serif text-7xl tabular-nums tracking-tight text-ink sm:text-8xl"
+          aria-hidden="true"
+        >
+          {formatClock(clock.remainingSeconds)}
+        </p>
+        <div className="sr-only" role="timer" aria-live="off">
+          {formatClock(clock.remainingSeconds)} remaining
+        </div>
+        <p className="sr-only" aria-live="polite" aria-atomic="true">
+          {announcement}
+        </p>
+
+        <div className="mt-12 max-w-md">
+          <p className="font-sans text-xs uppercase tracking-widest text-stone">
+            Done looks like
+          </p>
+          <p className="mt-1.5 text-ink">{active.setup.doneLooksLike}</p>
+
+          <p className="mt-6 font-sans text-xs uppercase tracking-widest text-stone">
+            Next physical action
+          </p>
+          <p className="mt-1.5 text-ink">{active.setup.nextPhysicalAction}</p>
+
+          {active.microCommitment && (
+            <>
+              <p className="mt-6 font-sans text-xs uppercase tracking-widest text-bronze">
+                Three-minute commitment
+              </p>
+              <p className="mt-1.5 text-ink">{active.microCommitment}</p>
+            </>
+          )}
+        </div>
+
+        <p
+          className={`mt-8 h-6 font-sans text-sm text-pine transition-opacity duration-500 ${
+            parkedNotice ? "opacity-100" : "opacity-0"
+          }`}
+          aria-live="polite"
+        >
+          {parkedNotice ? "Parked." : ""}
+        </p>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-center gap-x-8 gap-y-2">
+        <Button variant="quiet" onClick={() => setOpenModal("distraction")}>
+          Capture Distraction
+        </Button>
+        <Button variant="quiet" onClick={() => setOpenModal("blocked")}>
+          Mark Blocked
+        </Button>
+        <Button variant="quiet" onClick={() => setOpenModal("exit")}>
+          End Session
+        </Button>
+      </div>
+
+      {openModal === "distraction" && (
+        <DistractionCaptureModal
+          onClose={() => setOpenModal(null)}
+          onSave={(type, description, obeyed) => {
+            onCaptureDistraction(type, description, obeyed, clock.elapsedSeconds);
+            setOpenModal(null);
+            showParked();
+          }}
+        />
+      )}
+
+      {openModal === "blocked" && (
+        <BlockedModal
+          currentNextAction={active.setup.nextPhysicalAction}
+          onClose={() => setOpenModal(null)}
+          onResolve={(description, resolution, newNextAction) => {
+            onRecordBlocking(
+              description,
+              resolution,
+              clock.elapsedSeconds,
+              newNextAction,
+            );
+            setOpenModal(null);
+            if (resolution === "moved-to-closure") {
+              onEnd("Blocked", false);
+            }
+          }}
+        />
+      )}
+
+      {openModal === "exit" && (
+        <EarlyExitModal
+          onClose={() => setOpenModal(null)}
+          onEnd={(reason) => {
+            setOpenModal(null);
+            onEnd(reason, false);
+          }}
+          onContinueThreeMinutes={(smallestAction) => {
+            if (smallestAction) onCommitMicroAction(smallestAction);
+            setOpenModal(null);
+          }}
+        />
+      )}
+    </main>
+  );
+}

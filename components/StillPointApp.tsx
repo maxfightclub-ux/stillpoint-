@@ -1,0 +1,249 @@
+"use client";
+
+/**
+ * Root of the StillPoint work cycle. Renders exactly one phase at a time and
+ * translates screen-level intents into session-machine actions.
+ */
+
+import type { ProjectType, TransitionRole } from "@/types";
+import { useSessionMachine } from "@/hooks/useSessionMachine";
+import { createId } from "@/lib/id";
+import { playBell } from "@/lib/bell";
+import HomeScreen from "@/components/home/HomeScreen";
+import SessionSetupForm from "@/components/session/SessionSetupForm";
+import SetupReview from "@/components/session/SetupReview";
+import PreparationRitual from "@/components/ritual/PreparationRitual";
+import WorkChamber from "@/components/chamber/WorkChamber";
+import ClosureForm from "@/components/closure/ClosureForm";
+import BlockComplete from "@/components/closure/BlockComplete";
+import SessionHistory from "@/components/history/SessionHistory";
+import DailyClosure from "@/components/daily/DailyClosure";
+import ContinueReset from "@/components/transition/ContinueReset";
+import ProjectTransition from "@/components/transition/ProjectTransition";
+
+const ROLE_TO_TYPE: Partial<Record<TransitionRole, ProjectType>> = {
+  Writer: "Writing",
+  Student: "Studying",
+  Builder: "Coding / Building",
+  Researcher: "Research",
+  Administrator: "Legal / Admin",
+  Strategist: "Business",
+};
+
+export default function StillPointApp() {
+  const { state, dispatch } = useSessionMachine();
+
+  // Until persisted state has loaded, render a quiet empty surface. The
+  // server markup and the first client render are identical, so hydration
+  // never mismatches.
+  if (!state.booted) {
+    return <main className="min-h-dvh" aria-busy="true" />;
+  }
+
+  const lastCompleted =
+    state.sessions.find((s) => s.id === state.lastCompletedId) ?? null;
+
+  const home = (
+    <HomeScreen
+      continuity={state.continuity}
+      onBegin={() => dispatch({ type: "START_SETUP", prefill: null })}
+      onResumeParked={() =>
+        state.continuity &&
+        dispatch({
+          type: "START_SETUP",
+          prefill: {
+            projectName: state.continuity.projectName,
+            projectType: state.continuity.projectType,
+            priority: state.continuity.priority,
+            nextPhysicalAction: state.continuity.nextPhysicalAction,
+          },
+        })
+      }
+      onReviewHistory={() => dispatch({ type: "GO", to: "history" })}
+      onCloseDay={() => dispatch({ type: "GO", to: "daily-closure" })}
+    />
+  );
+
+  switch (state.phase) {
+    case "home":
+      return home;
+
+    case "setup":
+      return (
+        <SessionSetupForm
+          prefill={state.setupPrefill}
+          onSubmit={(setup) => dispatch({ type: "SUBMIT_SETUP", setup })}
+          onCancel={() => dispatch({ type: "GO", to: "home" })}
+        />
+      );
+
+    case "review":
+      if (!state.active) return home;
+      return (
+        <SetupReview
+          setup={state.active.setup}
+          onEdit={() => dispatch({ type: "EDIT_SETUP" })}
+          onPrepare={() => dispatch({ type: "BEGIN_RITUAL" })}
+        />
+      );
+
+    case "ritual":
+      if (!state.active) return home;
+      return (
+        <PreparationRitual
+          setup={state.active.setup}
+          step={state.active.ritualStep}
+          onStepChange={(step) => dispatch({ type: "SET_RITUAL_STEP", step })}
+          onBackToReview={() => dispatch({ type: "RITUAL_BACK" })}
+          onEnterChamber={() => {
+            if (state.settings.bellEnabled) playBell("entry");
+            dispatch({ type: "ENTER_CHAMBER", now: Date.now() });
+          }}
+        />
+      );
+
+    case "chamber":
+      if (!state.active) return home;
+      return (
+        <WorkChamber
+          active={state.active}
+          bellEnabled={state.settings.bellEnabled}
+          onToggleBell={(enabled) => {
+            dispatch({ type: "SET_BELL", enabled });
+            if (enabled) playBell("entry");
+          }}
+          onCaptureDistraction={(type, description, obeyed, elapsedSeconds) =>
+            dispatch({
+              type: "CAPTURE_DISTRACTION",
+              log: {
+                id: createId(),
+                timestamp: Date.now(),
+                elapsedSeconds,
+                type,
+                description,
+                obeyed,
+              },
+            })
+          }
+          onRecordBlocking={(description, resolution, elapsedSeconds, newNextAction) =>
+            dispatch({
+              type: "RECORD_BLOCKING",
+              event: {
+                id: createId(),
+                timestamp: Date.now(),
+                elapsedSeconds,
+                description,
+                resolution,
+                ...(newNextAction ? { newNextAction } : {}),
+              },
+            })
+          }
+          onCommitMicroAction={(text) =>
+            dispatch({ type: "COMMIT_MICRO_ACTION", text })
+          }
+          onEnd={(reason, expired) =>
+            dispatch({ type: "END_CHAMBER", now: Date.now(), reason, expired })
+          }
+        />
+      );
+
+    case "closure":
+      if (!state.active) return home;
+      return (
+        <ClosureForm
+          active={state.active}
+          onSubmit={(closure) =>
+            dispatch({ type: "SUBMIT_CLOSURE", closure, now: Date.now() })
+          }
+        />
+      );
+
+    case "complete":
+      if (!lastCompleted) return home;
+      return (
+        <BlockComplete
+          session={lastCompleted}
+          onContinueProject={() => dispatch({ type: "GO", to: "continue-reset" })}
+          onSwitchProject={() => dispatch({ type: "GO", to: "transition" })}
+          onEndWorkCycle={() => dispatch({ type: "GO", to: "daily-closure" })}
+          onReviewHistory={() => dispatch({ type: "GO", to: "history" })}
+        />
+      );
+
+    case "continue-reset":
+      if (!lastCompleted) return home;
+      return (
+        <ContinueReset
+          session={lastCompleted}
+          onDefineNextBlock={() =>
+            dispatch({
+              type: "START_SETUP",
+              prefill: {
+                projectName: lastCompleted.setup.projectName,
+                projectType: lastCompleted.setup.projectType,
+                priority: lastCompleted.setup.priority,
+                nextPhysicalAction: lastCompleted.nextPhysicalAction,
+                expectedDistraction: lastCompleted.setup.expectedDistraction,
+                countermeasure: lastCompleted.setup.countermeasure,
+              },
+            })
+          }
+        />
+      );
+
+    case "transition":
+      if (!lastCompleted) return home;
+      return (
+        <ProjectTransition
+          previousSession={lastCompleted}
+          onCarryThought={(text) =>
+            dispatch({
+              type: "APPEND_CARRIED_THOUGHT",
+              sessionId: lastCompleted.id,
+              text,
+            })
+          }
+          onBeginSetup={(role) =>
+            dispatch({
+              type: "START_SETUP",
+              prefill: ROLE_TO_TYPE[role]
+                ? { projectType: ROLE_TO_TYPE[role] }
+                : null,
+            })
+          }
+        />
+      );
+
+    case "history":
+      return (
+        <SessionHistory
+          sessions={state.sessions}
+          onBack={() => dispatch({ type: "GO", to: "home" })}
+          onStartFromSession={(s) =>
+            dispatch({
+              type: "START_SETUP",
+              prefill: {
+                projectName: s.setup.projectName,
+                projectType: s.setup.projectType,
+                priority: s.setup.priority,
+                nextPhysicalAction: s.nextPhysicalAction,
+              },
+            })
+          }
+          onDeleteSession={(id) => dispatch({ type: "DELETE_SESSION", id })}
+          onClearAll={() => dispatch({ type: "CLEAR_SESSIONS" })}
+        />
+      );
+
+    case "daily-closure":
+      return (
+        <DailyClosure
+          sessions={state.sessions}
+          onHome={() => dispatch({ type: "GO", to: "home" })}
+        />
+      );
+
+    default:
+      return home;
+  }
+}

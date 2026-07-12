@@ -38,7 +38,12 @@ export default function SetupReview({
         <Row term="Project">{setup.projectName}</Row>
         <Row term="Project type">{setup.projectType}</Row>
         <Row term="Priority">{setup.priority}</Row>
-        <Row term="Planned time">{formatMinutes(setup.plannedMinutes)}</Row>
+        <Row term="Planned time">
+          {formatMinutes(setup.plannedMinutes)}
+          {setup.halfBell && (
+            <span className="text-ink-soft"> · one soft bell at the midpoint</span>
+          )}
+        </Row>
         <Row term="Done looks like">{setup.doneLooksLike}</Row>
         <Row term="Next physical action">{setup.nextPhysicalAction}</Row>
         <Row term="Expected distractions">

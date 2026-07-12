@@ -151,6 +151,12 @@ export interface SessionSetup {
   countermeasure: string;
   energyBefore: number;
   clarityBefore: number;
+  /**
+   * Sound one soft, distant bell at the block's midpoint — an attention
+   * anchor for minds that drift. Opt-in per block; only for blocks of
+   * thirty minutes or more. Optional so pre-existing records stay valid.
+   */
+  halfBell?: boolean;
 }
 
 /** A completed, recorded deep-work block. */
@@ -212,6 +218,12 @@ export interface ActiveSessionState {
   earlyExitReason: EarlyExitReason | null;
   /** Smallest useful action committed to during an avoidance check. */
   microCommitment: string | null;
+  /**
+   * The vessel: thoughts set down during the Preparation Ritual so the mind
+   * can release them for the block. Reviewed at Closure. Optional so
+   * pre-existing in-flight sessions stay valid.
+   */
+  sweep?: string[];
   distractions: DistractionLog[];
   blockingEvents: BlockingEvent[];
 }

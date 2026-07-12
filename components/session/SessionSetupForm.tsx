@@ -83,6 +83,7 @@ export default function SessionSetupForm({
   const [expectedDistractions, setExpectedDistractions] = useState<
     ExpectedDistraction[]
   >(prefill?.expectedDistractions ?? []);
+  const [halfBell, setHalfBell] = useState(prefill?.halfBell ?? false);
   const [countermeasure, setCountermeasure] = useState(
     prefill?.countermeasure ?? "",
   );
@@ -257,6 +258,36 @@ export default function SessionSetupForm({
               {durationError}
             </p>
           )}
+
+          <label
+            className={`mt-4 flex cursor-pointer items-start gap-2.5 rounded-md border px-4 py-3 transition-colors duration-150 ${
+              halfBell
+                ? "border-jade/70 bg-jade/[0.08]"
+                : "border-line bg-paper hover:border-stone"
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={halfBell}
+              onChange={() => setHalfBell(!halfBell)}
+              className="peer sr-only"
+            />
+            <span
+              aria-hidden="true"
+              className={`mt-[0.4rem] size-2 shrink-0 rounded-full border transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-bronze ${
+                halfBell ? "border-jade bg-jade" : "border-stone bg-transparent"
+              }`}
+            />
+            <span className="flex flex-col">
+              <span className="font-sans text-sm text-ink">
+                Sound one soft bell at the midpoint
+              </span>
+              <span className="mt-0.5 text-sm text-ink-soft">
+                A single distant strike to call a drifting mind back. Blocks of
+                thirty minutes or more.
+              </span>
+            </span>
+          </label>
         </fieldset>
       ),
       validate: () => {
@@ -421,6 +452,7 @@ export default function SessionSetupForm({
           countermeasure: countermeasure.trim(),
           energyBefore,
           clarityBefore,
+          halfBell,
         })
       }
       onBackFromFirst={onCancel}

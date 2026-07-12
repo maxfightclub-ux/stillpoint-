@@ -110,6 +110,57 @@ function strike(ctx: AudioContext, fundamental: number, when: number): void {
 /** Deep bell: G3 fundamental — low enough to feel, high enough for laptops. */
 const FUNDAMENTAL = 196;
 
+/**
+ * The half-bell — one distant, higher, quieter strike at the block's
+ * midpoint. Deliberately a different voice from the bonshō thresholds
+ * (single strike, D5 region, short decay, low gain) so it can never be
+ * misread as "the block is over".
+ */
+export function playHalfBell(): void {
+  try {
+    const ctx = getContext();
+    if (!ctx) return;
+    const ring = () => {
+      try {
+        const now = ctx.currentTime;
+        const master = ctx.createGain();
+        master.gain.value = 0.3;
+        master.connect(ctx.destination);
+        for (const p of [
+          { ratio: 1, gain: 0.4, decay: 2.6 },
+          { ratio: 2.76, gain: 0.1, decay: 1.6 },
+        ]) {
+          for (const offset of [-0.6, 0.6]) {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = "sine";
+            osc.frequency.value = 587.33 * p.ratio + offset;
+            gain.gain.setValueAtTime(0.0001, now);
+            gain.gain.exponentialRampToValueAtTime(p.gain / 2, now + 0.01);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + p.decay);
+            osc.connect(gain);
+            gain.connect(master);
+            osc.start(now);
+            osc.stop(now + p.decay + 0.3);
+          }
+        }
+      } catch {
+        // ignore
+      }
+    };
+    if (ctx.state === "suspended") {
+      void ctx
+        .resume()
+        .then(ring)
+        .catch(() => {});
+    } else {
+      ring();
+    }
+  } catch {
+    // Audio blocked or unsupported — silently do nothing.
+  }
+}
+
 export function playBell(kind: "entry" | "completion"): void {
   try {
     const ctx = getContext();

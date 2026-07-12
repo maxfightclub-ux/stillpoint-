@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The Preparation Ritual: eight steps, one at a time, ending at the chamber
+ * The Preparation Ritual: nine steps, one at a time, ending at the chamber
  * door. The current step lives in the session machine so a refresh returns
  * the user to the same step.
  */
@@ -19,6 +19,9 @@ import { randomMantra } from "@/lib/mantras";
 interface PreparationRitualProps {
   setup: SessionSetup;
   step: number;
+  /** Thoughts set down in the vessel step, persisted with the session. */
+  sweep: string[];
+  onSweepChange: (items: string[]) => void;
   onStepChange: (step: number) => void;
   onBackToReview: () => void;
   onEnterChamber: () => void;
@@ -29,6 +32,8 @@ interface RitualStep {
   body: React.ReactNode;
   /** Marks the breathing step, which renders its own guidance. */
   breathing?: boolean;
+  /** Marks the empty-the-vessel step, which renders its own textarea. */
+  vessel?: boolean;
 }
 
 function buildSteps(setup: SessionSetup): RitualStep[] {
@@ -40,6 +45,11 @@ function buildSteps(setup: SessionSetup): RitualStep[] {
     {
       title: "Silence the world",
       body: "Turn off notifications. Close email. Close unrelated tabs.",
+    },
+    {
+      title: "Empty the vessel",
+      body: "What is circling the mind? Set each thing down, one per line. It will wait outside the chamber.",
+      vessel: true,
     },
     {
       title: "Place the phone away",
@@ -87,6 +97,8 @@ function buildSteps(setup: SessionSetup): RitualStep[] {
 export default function PreparationRitual({
   setup,
   step,
+  sweep,
+  onSweepChange,
   onStepChange,
   onBackToReview,
   onEnterChamber,
@@ -95,6 +107,9 @@ export default function PreparationRitual({
   const clamped = Math.min(Math.max(step, 0), steps.length - 1);
   const current = steps[clamped];
   const isLast = clamped === steps.length - 1;
+
+  // Local text for the vessel; the machine stores the parsed lines.
+  const [vesselText, setVesselText] = useState(sweep.join("\n"));
 
   // The threshold: a quote appears, the bell sounds, the chamber opens.
   const [thresholdQuote, setThresholdQuote] = useState<string | null>(null);
@@ -170,6 +185,37 @@ export default function PreparationRitual({
             <div className="mt-10">
               <BreathingGuide onComplete={() => onStepChange(clamped + 1)} />
             </div>
+          ) : current.vessel ? (
+            <>
+              <p className="mx-auto mt-5 max-w-md text-lg leading-relaxed text-ink-soft">
+                {current.body}
+              </p>
+              <div className="mx-auto mt-6 w-full max-w-md text-left">
+                <label htmlFor="vessel" className="sr-only">
+                  Thoughts to set down, one per line
+                </label>
+                <textarea
+                  id="vessel"
+                  rows={4}
+                  value={vesselText}
+                  onChange={(e) => {
+                    setVesselText(e.target.value);
+                    onSweepChange(
+                      e.target.value
+                        .split("\n")
+                        .map((line) => line.trim())
+                        .filter((line) => line !== ""),
+                    );
+                  }}
+                  placeholder={"Reply to the landlord\nBook the dentist\nThe argument from this morning"}
+                  className="w-full resize-y rounded-md border border-line bg-paper px-3 py-2 text-base text-ink placeholder:text-stone"
+                />
+                <p className="mt-2 text-center font-sans text-xs text-stone">
+                  You will meet these again at Closure. Nothing here needs you
+                  during the block.
+                </p>
+              </div>
+            </>
           ) : (
             <p className="mx-auto mt-5 max-w-md text-lg leading-relaxed text-ink-soft">
               {current.body}

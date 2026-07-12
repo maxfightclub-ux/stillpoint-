@@ -98,6 +98,8 @@ export default function StillPointApp() {
         <PreparationRitual
           setup={state.active.setup}
           step={state.active.ritualStep}
+          sweep={state.active.sweep ?? []}
+          onSweepChange={(items) => dispatch({ type: "SET_SWEEP", items })}
           onStepChange={(step) => dispatch({ type: "SET_RITUAL_STEP", step })}
           onBackToReview={() => dispatch({ type: "RITUAL_BACK" })}
           onEnterChamber={() =>
@@ -265,7 +267,7 @@ export default function StillPointApp() {
 
   return (
     <>
-      <ZenScene />
+      <ZenScene frozen={state.phase === "chamber"} />
       <HomeButton
         phase={state.phase}
         onHome={() => dispatch({ type: "GO_HOME" })}

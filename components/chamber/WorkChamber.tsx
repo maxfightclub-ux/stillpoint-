@@ -17,7 +17,7 @@ import type {
 } from "@/types";
 import { useChamberTimer } from "@/hooks/useChamberTimer";
 import { formatClock } from "@/lib/time";
-import { playBell } from "@/lib/bell";
+import { playBell, playHalfBell } from "@/lib/bell";
 import { randomMantra } from "@/lib/mantras";
 import Button from "@/components/ui/Button";
 import DistractionCaptureModal from "@/components/chamber/DistractionCaptureModal";
@@ -78,6 +78,37 @@ export default function WorkChamber({
       pending.forEach((t) => window.clearTimeout(t));
     };
   }, []);
+
+  // The half-bell: one soft strike as the block crosses its midpoint.
+  // Opt-in per block, only for blocks of thirty minutes or more, never within
+  // the final minute. Seeded on mount so a refresh past the midpoint never
+  // fires a stale catch-up strike.
+  const halfPoint = Math.floor(totalSeconds / 2);
+  const halfBellArmed =
+    active.setup.halfBell === true && totalSeconds >= 1800;
+  const halfRung = useRef(false);
+  useEffect(() => {
+    halfRung.current =
+      active.chamberEnteredAt !== null &&
+      Math.floor((Date.now() - active.chamberEnteredAt) / 1000) >= halfPoint;
+  }, [active.chamberEnteredAt, halfPoint]);
+  useEffect(() => {
+    if (!halfBellArmed || halfRung.current) return;
+    if (
+      clock.elapsedSeconds >= halfPoint &&
+      clock.remainingSeconds > 60 &&
+      !clock.expired
+    ) {
+      halfRung.current = true;
+      playHalfBell();
+    }
+  }, [
+    halfBellArmed,
+    halfPoint,
+    clock.elapsedSeconds,
+    clock.remainingSeconds,
+    clock.expired,
+  ]);
 
   // Sparse, screen-reader-friendly time announcements: every ten minutes,
   // at five minutes, and at one minute remaining.

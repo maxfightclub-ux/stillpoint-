@@ -82,6 +82,7 @@ type Action =
   | { type: "EDIT_SETUP" }
   | { type: "BEGIN_RITUAL" }
   | { type: "SET_RITUAL_STEP"; step: number }
+  | { type: "SET_SWEEP"; items: string[] }
   | { type: "RITUAL_BACK" }
   | { type: "ENTER_CHAMBER"; now: number }
   | { type: "CAPTURE_DISTRACTION"; log: DistractionLog }
@@ -224,6 +225,9 @@ function reducer(state: AppState, action: Action): AppState {
         actualSeconds: null,
         earlyExitReason: null,
         microCommitment: null,
+        // Preserve anything already set down — editing the setup must not
+        // silently empty the vessel.
+        sweep: prior?.sweep ?? [],
         distractions: prior?.distractions ?? [],
         blockingEvents: prior?.blockingEvents ?? [],
       };
@@ -254,6 +258,14 @@ function reducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         active: { ...state.active, ritualStep: action.step },
+      };
+    }
+
+    case "SET_SWEEP": {
+      if (!state.active || state.phase !== "ritual") return state;
+      return {
+        ...state,
+        active: { ...state.active, sweep: action.items },
       };
     }
 

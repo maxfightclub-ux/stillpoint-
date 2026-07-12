@@ -146,7 +146,8 @@ function isSetup(v: unknown): v is SessionSetup {
     v.expectedDistractions.every((d) => isOneOf(d, EXPECTED_DISTRACTIONS)) &&
     isString(v.countermeasure) &&
     isFiniteNumber(v.energyBefore) &&
-    isFiniteNumber(v.clarityBefore)
+    isFiniteNumber(v.clarityBefore) &&
+    (v.halfBell === undefined || typeof v.halfBell === "boolean")
   );
 }
 
@@ -233,6 +234,8 @@ function isActiveSession(v: unknown): v is ActiveSessionState {
     (v.earlyExitReason === null ||
       isOneOf(v.earlyExitReason, EARLY_EXIT_REASONS)) &&
     (v.microCommitment === null || isString(v.microCommitment)) &&
+    (v.sweep === undefined ||
+      (Array.isArray(v.sweep) && v.sweep.every(isString))) &&
     Array.isArray(v.distractions) &&
     v.distractions.every(isDistractionLog) &&
     Array.isArray(v.blockingEvents) &&

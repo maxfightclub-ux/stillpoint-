@@ -46,6 +46,8 @@ export default function ClosureForm({ active, onSubmit }: ClosureFormProps) {
   const [whatRemainsOpen, setWhatRemainsOpen] = useState("");
   const [nextPhysicalAction, setNextPhysicalAction] = useState("");
   const [storedWhere, setStoredWhere] = useState("");
+  const sweep = active.sweep ?? [];
+  const [carried, setCarried] = useState<string[]>([]);
 
   const [outputError, setOutputError] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
@@ -202,6 +204,59 @@ export default function ClosureForm({ active, onSubmit }: ClosureFormProps) {
         </div>
       ),
     },
+    // Only when the vessel holds something: return what was set down.
+    ...(sweep.length > 0
+      ? [
+          {
+            key: "vessel",
+            title: "What you set down",
+            description:
+              "Before the block, you set these aside. Mark anything that still needs you — it will be carried into what remains open. The rest can dissolve.",
+            body: (
+              <ul className="flex flex-col gap-2">
+                {sweep.map((item) => {
+                  const checked = carried.includes(item);
+                  return (
+                    <li key={item}>
+                      <label
+                        className={`flex cursor-pointer items-start gap-2.5 rounded-md border px-4 py-3 transition-colors duration-150 ${
+                          checked
+                            ? "border-jade/70 bg-jade/[0.08]"
+                            : "border-line bg-paper hover:border-stone"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setCarried(
+                              checked
+                                ? carried.filter((c) => c !== item)
+                                : [...carried, item],
+                            )
+                          }
+                          className="peer sr-only"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className={`mt-[0.4rem] size-2 shrink-0 rounded-full border transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-bronze ${
+                            checked
+                              ? "border-jade bg-jade"
+                              : "border-stone bg-transparent"
+                          }`}
+                        />
+                        <span className="font-sans text-sm text-ink">
+                          {item}
+                        </span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            ),
+          } satisfies FlowStep,
+        ]
+      : []),
     {
       key: "open",
       title: "What remains open?",
@@ -277,7 +332,12 @@ export default function ClosureForm({ active, onSubmit }: ClosureFormProps) {
           attentionQuality,
           energyAfter,
           clarityAfter,
-          whatRemainsOpen: whatRemainsOpen.trim(),
+          whatRemainsOpen: [
+            whatRemainsOpen.trim(),
+            ...carried.map((item) => `Set down: ${item}`),
+          ]
+            .filter((line) => line !== "")
+            .join("\n"),
           nextPhysicalAction: nextPhysicalAction.trim(),
           storedWhere: storedWhere.trim(),
         })

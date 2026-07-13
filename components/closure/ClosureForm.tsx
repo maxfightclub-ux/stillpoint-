@@ -2,13 +2,25 @@
 
 /**
  * Closure as a ceremony — one question at a time. The loop is closed with
- * the same care it was opened.
+ * the same care it was opened. Ratings begin unanswered: a record is an
+ * answer, never an assumption, and "Not measured" is always an honest option.
+ *
+ * Every answer (and the current step) is persisted as a draft keyed to this
+ * block's chamber-entry timestamp, so a refresh mid-closure returns the user
+ * to the same question — and a stale draft can never attach itself to a
+ * later session. Submission clears the draft as the record is written.
  */
 
-import { useState } from "react";
-import type { ActiveSessionState, CompletionStatus } from "@/types";
+import { useEffect, useState } from "react";
+import type {
+  ActiveSessionState,
+  ClosureDraft,
+  CompletionStatus,
+  DraftRating,
+} from "@/types";
 import { COMPLETION_STATUSES } from "@/types";
 import type { ClosureInput } from "@/hooks/useSessionMachine";
+import { clearClosureDraft, saveClosureDraft } from "@/lib/storage";
 import {
   validateNextPhysicalAction,
   validateRequiredText,
@@ -20,6 +32,8 @@ import Mantra from "@/components/zen/Mantra";
 
 interface ClosureFormProps {
   active: ActiveSessionState;
+  /** A mid-ceremony draft recovered at boot; honored only for this block. */
+  draft: ClosureDraft | null;
   onSubmit: (closure: ClosureInput) => void;
 }
 
@@ -28,31 +42,94 @@ interface FieldError {
   hint?: string;
 }
 
-export default function ClosureForm({ active, onSubmit }: ClosureFormProps) {
+export default function ClosureForm({
+  active,
+  draft,
+  onSubmit,
+}: ClosureFormProps) {
   const measuredMinutes = Math.max(
     1,
     Math.round((active.actualSeconds ?? 0) / 60),
   );
 
-  const [step, setStep] = useState(0);
+  // The draft belongs to exactly one block — the one whose chamber began at
+  // its sessionKey. Any other draft is stale and ignored (it will be
+  // overwritten as this ceremony saves).
+  const sessionKey = active.chamberEnteredAt ?? active.endedAt ?? 0;
+  const restored = draft !== null && draft.sessionKey === sessionKey ? draft : null;
 
-  const [outputProduced, setOutputProduced] = useState("");
+  const [step, setStep] = useState(restored?.step ?? 0);
+
+  const [outputProduced, setOutputProduced] = useState(
+    restored?.outputProduced ?? "",
+  );
+  const [decisionsMade, setDecisionsMade] = useState(
+    restored?.decisionsMade ?? "",
+  );
   const [completionStatus, setCompletionStatus] =
-    useState<CompletionStatus | null>(null);
-  const [actualMinutes, setActualMinutes] = useState(String(measuredMinutes));
-  const [attentionQuality, setAttentionQuality] = useState(3);
-  const [energyAfter, setEnergyAfter] = useState(3);
-  const [clarityAfter, setClarityAfter] = useState(3);
-  const [whatRemainsOpen, setWhatRemainsOpen] = useState("");
-  const [nextPhysicalAction, setNextPhysicalAction] = useState("");
-  const [storedWhere, setStoredWhere] = useState("");
+    useState<CompletionStatus | null>(restored?.completionStatus ?? null);
+  const [actualMinutes, setActualMinutes] = useState(
+    restored?.actualMinutes ?? String(measuredMinutes),
+  );
+  const [attentionQuality, setAttentionQuality] = useState<DraftRating>(
+    restored?.attentionQuality ?? null,
+  );
+  const [energyAfter, setEnergyAfter] = useState<DraftRating>(
+    restored?.energyAfter ?? null,
+  );
+  const [clarityAfter, setClarityAfter] = useState<DraftRating>(
+    restored?.clarityAfter ?? null,
+  );
+  const [whatRemainsOpen, setWhatRemainsOpen] = useState(
+    restored?.whatRemainsOpen ?? "",
+  );
+  const [nextPhysicalAction, setNextPhysicalAction] = useState(
+    restored?.nextPhysicalAction ?? "",
+  );
+  const [storedWhere, setStoredWhere] = useState(restored?.storedWhere ?? "");
   const sweep = active.sweep ?? [];
-  const [carried, setCarried] = useState<string[]>([]);
+  const [carried, setCarried] = useState<string[]>(restored?.carried ?? []);
 
   const [outputError, setOutputError] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [minutesError, setMinutesError] = useState<string | null>(null);
+  const [attentionError, setAttentionError] = useState<string | null>(null);
+  const [energyError, setEnergyError] = useState<string | null>(null);
+  const [clarityError, setClarityError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<FieldError | null>(null);
+
+  // Persist the ceremony as it progresses, so a refresh loses nothing.
+  useEffect(() => {
+    saveClosureDraft({
+      sessionKey,
+      step,
+      outputProduced,
+      decisionsMade,
+      completionStatus,
+      actualMinutes,
+      attentionQuality,
+      energyAfter,
+      clarityAfter,
+      whatRemainsOpen,
+      nextPhysicalAction,
+      storedWhere,
+      carried,
+    });
+  }, [
+    sessionKey,
+    step,
+    outputProduced,
+    decisionsMade,
+    completionStatus,
+    actualMinutes,
+    attentionQuality,
+    energyAfter,
+    clarityAfter,
+    whatRemainsOpen,
+    nextPhysicalAction,
+    storedWhere,
+    carried,
+  ]);
 
   const endNote = active.earlyExitReason
     ? `The block ended early — ${active.earlyExitReason.toLowerCase()}. Record it honestly; honest records protect the next block.`
@@ -114,6 +191,22 @@ export default function ClosureForm({ active, onSubmit }: ClosureFormProps) {
       },
     },
     {
+      key: "decisions",
+      title: "What did you decide?",
+      description:
+        "Optional — preserve a choice the next encounter should not have to make again.",
+      body: (
+        <TextAreaField
+          id="decisions-made"
+          label="Decision preserved"
+          rows={2}
+          value={decisionsMade}
+          onChange={setDecisionsMade}
+          placeholder="Separate the remedies analysis from the liability section."
+        />
+      ),
+    },
+    {
       key: "minutes",
       title: "How long did you truly sit?",
       description: `Measured: ${measuredMinutes} min. Correct it if needed.`,
@@ -165,12 +258,24 @@ export default function ClosureForm({ active, onSubmit }: ClosureFormProps) {
             legend="Attention quality"
             name="attention-quality"
             value={attentionQuality}
-            onChange={setAttentionQuality}
+            onChange={(v) => {
+              setAttentionQuality(v);
+              setAttentionError(null);
+            }}
             lowLabel="Scattered"
             highLabel="Absorbed"
+            allowNotMeasured
+            error={attentionError ?? undefined}
           />
         </div>
       ),
+      validate: () => {
+        if (attentionQuality === null) {
+          setAttentionError("Choose a number — or mark it not measured.");
+          return false;
+        }
+        return true;
+      },
     },
     {
       key: "energy",
@@ -181,12 +286,24 @@ export default function ClosureForm({ active, onSubmit }: ClosureFormProps) {
             legend="Energy after"
             name="energy-after"
             value={energyAfter}
-            onChange={setEnergyAfter}
+            onChange={(v) => {
+              setEnergyAfter(v);
+              setEnergyError(null);
+            }}
             lowLabel="Low"
             highLabel="High"
+            allowNotMeasured
+            error={energyError ?? undefined}
           />
         </div>
       ),
+      validate: () => {
+        if (energyAfter === null) {
+          setEnergyError("Choose a number — or mark it not measured.");
+          return false;
+        }
+        return true;
+      },
     },
     {
       key: "clarity",
@@ -197,12 +314,24 @@ export default function ClosureForm({ active, onSubmit }: ClosureFormProps) {
             legend="Clarity after"
             name="clarity-after"
             value={clarityAfter}
-            onChange={setClarityAfter}
+            onChange={(v) => {
+              setClarityAfter(v);
+              setClarityError(null);
+            }}
             lowLabel="Foggy"
             highLabel="Clear"
+            allowNotMeasured
+            error={clarityError ?? undefined}
           />
         </div>
       ),
+      validate: () => {
+        if (clarityAfter === null) {
+          setClarityError("Choose a number — or mark it not measured.");
+          return false;
+        }
+        return true;
+      },
     },
     // Only when the vessel holds something: return what was set down.
     ...(sweep.length > 0
@@ -324,14 +453,22 @@ export default function ClosureForm({ active, onSubmit }: ClosureFormProps) {
       step={step}
       onStepChange={setStep}
       completeLabel="Close This Block"
-      onComplete={() =>
+      onComplete={() => {
+        // The record is being written — the draft has served its purpose.
+        clearClosureDraft();
         onSubmit({
           outputProduced: outputProduced.trim(),
+          decisionsMade: decisionsMade.trim(),
           completionStatus: completionStatus!,
           actualMinutes: Number(actualMinutes),
-          attentionQuality,
-          energyAfter,
-          clarityAfter,
+          attentionQuality:
+            attentionQuality === "not-measured"
+              ? null
+              : (attentionQuality as number),
+          energyAfter:
+            energyAfter === "not-measured" ? null : (energyAfter as number),
+          clarityAfter:
+            clarityAfter === "not-measured" ? null : (clarityAfter as number),
           whatRemainsOpen: [
             whatRemainsOpen.trim(),
             ...carried.map((item) => `Set down: ${item}`),
@@ -340,8 +477,8 @@ export default function ClosureForm({ active, onSubmit }: ClosureFormProps) {
             .join("\n"),
           nextPhysicalAction: nextPhysicalAction.trim(),
           storedWhere: storedWhere.trim(),
-        })
-      }
+        });
+      }}
       footer={<Mantra rotate className="mx-auto max-w-sm text-sm" />}
     />
   );

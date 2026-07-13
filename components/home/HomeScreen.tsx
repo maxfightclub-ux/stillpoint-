@@ -2,6 +2,8 @@
 
 import Image from "next/image";
 import type { StoredProjectContinuity } from "@/types";
+import { formatAppointedTime } from "@/lib/time";
+import { useNow } from "@/hooks/useNow";
 import Button from "@/components/ui/Button";
 import Screen from "@/components/ui/Screen";
 import Mantra from "@/components/zen/Mantra";
@@ -15,6 +17,8 @@ interface HomeScreenProps {
   continuity: StoredProjectContinuity | null;
   onBegin: () => void;
   onResumeParked: () => void;
+  /** Open the parked project's scroll — its chronological memory. */
+  onViewScroll: () => void;
   onReviewHistory: () => void;
   onReviewProjects: () => void;
   onCloseDay: () => void;
@@ -24,10 +28,13 @@ export default function HomeScreen({
   continuity,
   onBegin,
   onResumeParked,
+  onViewScroll,
   onReviewHistory,
   onReviewProjects,
   onCloseDay,
 }: HomeScreenProps) {
+  const now = useNow();
+
   return (
     <Screen width="max-w-xl">
       <div className="flex min-h-[80dvh] flex-col items-center justify-center text-center">
@@ -42,7 +49,11 @@ export default function HomeScreen({
           height={600}
           priority
           unoptimized
-          className="mt-6 h-auto w-full max-w-[280px] select-none"
+          // With a parked project waiting, the artwork yields the fold to
+          // continuity; without one it holds its full contemplative size.
+          className={`mt-6 h-auto w-full select-none ${
+            continuity ? "max-w-[150px]" : "max-w-[280px]"
+          }`}
           style={{ WebkitMaskImage: FEATHER, maskImage: FEATHER }}
         />
 
@@ -50,7 +61,11 @@ export default function HomeScreen({
           Begin Again
         </p>
 
-        <h1 className="mt-8 max-w-md font-serif text-3xl leading-snug text-ink sm:text-4xl">
+        <h1
+          className={`max-w-md font-serif text-3xl leading-snug text-ink sm:text-4xl ${
+            continuity ? "mt-6" : "mt-8"
+          }`}
+        >
           What deserves your full attention now?
         </h1>
 
@@ -58,30 +73,55 @@ export default function HomeScreen({
           Define the work. Prepare the mind. Protect attention. Close the loop.
         </p>
 
-        <div className="mt-10">
-          <Button onClick={onBegin} className="px-8 py-3">
-            Enter a Work Chamber
-          </Button>
-        </div>
+        {continuity ? (
+          // Continuity comes first: the parked project is the primary
+          // invitation, and a fresh chamber steps back to second place.
+          <>
+            <div className="mt-6 w-full max-w-md rounded-md border border-line bg-paper/80 px-5 py-4 text-left">
+              <p className="font-sans text-xs uppercase tracking-widest text-stone">
+                Where you left off
+              </p>
+              <p className="mt-2 text-sm text-ink">
+                <span className="text-ink-soft">{continuity.projectName} — </span>
+                {continuity.nextPhysicalAction}
+              </p>
+              {continuity.returnAt !== undefined && (
+                <p className="mt-3 border-t border-line pt-3 font-sans text-xs tracking-wide text-stone">
+                  {continuity.returnAt <= now ? (
+                    <span className="text-jade">
+                      The appointed hour has arrived.
+                    </span>
+                  ) : (
+                    <>
+                      Appointed return ·{" "}
+                      {formatAppointedTime(continuity.returnAt, now)}
+                    </>
+                  )}
+                </p>
+              )}
+            </div>
 
-        {continuity && (
-          <div className="mt-10 w-full max-w-md rounded-md border border-line bg-paper/80 px-5 py-4 text-left">
-            <p className="font-sans text-xs uppercase tracking-widest text-stone">
-              Where you left off
-            </p>
-            <p className="mt-2 text-sm text-ink">
-              <span className="text-ink-soft">{continuity.projectName} — </span>
-              {continuity.nextPhysicalAction}
-            </p>
+            <div className="mt-6 flex flex-col items-center gap-3">
+              <Button onClick={onResumeParked} className="px-8 py-3">
+                Resume Parked Project
+              </Button>
+              <Button variant="secondary" onClick={onBegin}>
+                Enter a Work Chamber
+              </Button>
+              <Button variant="quiet" onClick={onViewScroll}>
+                View Project Scroll
+              </Button>
+            </div>
+          </>
+        ) : (
+          <div className="mt-10">
+            <Button onClick={onBegin} className="px-8 py-3">
+              Enter a Work Chamber
+            </Button>
           </div>
         )}
 
         <div className="mt-8 flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
-          {continuity && (
-            <Button variant="quiet" onClick={onResumeParked}>
-              Resume Parked Project
-            </Button>
-          )}
           <Button variant="quiet" onClick={onReviewHistory}>
             Review Past Sessions
           </Button>

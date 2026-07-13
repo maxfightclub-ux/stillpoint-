@@ -225,3 +225,29 @@ export function validateRequiredText(
   if (input.trim() === "") return { ok: false, message };
   return OK;
 }
+
+/** The midpoint bell is only offered for blocks of thirty minutes or more. */
+export const HALF_BELL_MIN_MINUTES = 30;
+
+export function halfBellEligible(plannedMinutes: number): boolean {
+  return (
+    Number.isFinite(plannedMinutes) && plannedMinutes >= HALF_BELL_MIN_MINUTES
+  );
+}
+
+/**
+ * A distraction captured as "Other" names nothing by itself, so it must
+ * carry real words. Named types may still be captured without detail.
+ */
+export function validateDistractionDetail(
+  type: string,
+  description: string,
+): FieldValidation {
+  if (type === "Other" && description.trim() === "") {
+    return {
+      ok: false,
+      message: "“Other” needs a few words — name what pulled at you.",
+    };
+  }
+  return OK;
+}

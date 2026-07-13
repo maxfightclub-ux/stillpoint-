@@ -144,13 +144,20 @@ export function CheckboxCardGroup<T extends string>({
 interface ScaleInputProps {
   legend: string;
   name: string;
-  value: number;
-  onChange: (value: number) => void;
+  /** 1–5, "not-measured", or null while still unanswered. */
+  value: number | "not-measured" | null;
+  onChange: (value: number | "not-measured") => void;
   lowLabel: string;
   highLabel: string;
+  /** Offer an explicit "Not measured" choice alongside the numbers. */
+  allowNotMeasured?: boolean;
+  error?: string;
 }
 
-/** A 1–5 scale rendered as five labeled radio circles. */
+/**
+ * A 1–5 scale rendered as five labeled radio circles. It begins with nothing
+ * selected — a rating is an answer, never an assumption.
+ */
 export function ScaleInput({
   legend,
   name,
@@ -158,6 +165,8 @@ export function ScaleInput({
   onChange,
   lowLabel,
   highLabel,
+  allowNotMeasured = false,
+  error,
 }: ScaleInputProps) {
   return (
     <fieldset>
@@ -192,6 +201,30 @@ export function ScaleInput({
         </div>
         <span className="font-sans text-xs text-stone">{highLabel}</span>
       </div>
+      {allowNotMeasured && (
+        <div className="mt-3 flex justify-center">
+          <label className={chipShell(value === "not-measured", "chips")}>
+            <input
+              type="radio"
+              name={name}
+              value="not-measured"
+              checked={value === "not-measured"}
+              onChange={() => onChange("not-measured")}
+              className="peer sr-only"
+            />
+            <span
+              aria-hidden="true"
+              className={dotShell(value === "not-measured")}
+            />
+            <span className="font-sans text-sm text-ink">Not measured</span>
+          </label>
+        </div>
+      )}
+      {error && (
+        <p className="mt-2 text-center font-sans text-sm text-clay" role="status">
+          {error}
+        </p>
+      )}
     </fieldset>
   );
 }

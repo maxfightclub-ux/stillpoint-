@@ -20,7 +20,7 @@ export const PHASE_TRANSITIONS: Record<SessionPhase, readonly SessionPhase[]> =
     "continue-reset": ["setup"],
     transition: ["setup", "home"],
     history: ["home", "setup", "projects"],
-    projects: ["home", "history"],
+    projects: ["home", "history", "setup"],
     "daily-closure": ["home"],
   };
 

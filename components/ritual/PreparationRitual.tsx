@@ -15,6 +15,7 @@ import Enso from "@/components/zen/Enso";
 import Mantra from "@/components/zen/Mantra";
 import { ensureBellReady, playBell } from "@/lib/bell";
 import { randomMantra } from "@/lib/mantras";
+import { formatMinutesText } from "@/lib/time";
 
 interface PreparationRitualProps {
   setup: SessionSetup;
@@ -68,7 +69,8 @@ function buildSteps(setup: SessionSetup): RitualStep[] {
       title: "Restate the task",
       body: (
         <>
-          For the next {setup.plannedMinutes} minutes, I am only doing:{" "}
+          For the next {formatMinutesText(setup.plannedMinutes)}, I am only
+          doing:{" "}
           <em className="text-ink">{setup.doneLooksLike}</em>
         </>
       ),

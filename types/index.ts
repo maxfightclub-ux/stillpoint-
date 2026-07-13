@@ -140,6 +140,8 @@ export interface BlockingEvent {
 
 /** Everything collected during Session Setup. */
 export interface SessionSetup {
+  /** Stable identity of the project this block belongs to. */
+  projectId: string;
   projectName: string;
   projectType: ProjectType;
   priority: PriorityLevel;
@@ -149,14 +151,24 @@ export interface SessionSetup {
   /** One or more distractions the user expects to knock during the block. */
   expectedDistractions: ExpectedDistraction[];
   countermeasure: string;
-  energyBefore: number;
-  clarityBefore: number;
+  /** 1–5, or null when the user explicitly chose "Not measured". */
+  energyBefore: number | null;
+  /** 1–5, or null when the user explicitly chose "Not measured". */
+  clarityBefore: number | null;
   /**
    * Sound one soft, distant bell at the block's midpoint — an attention
    * anchor for minds that drift. Opt-in per block; only for blocks of
    * thirty minutes or more. Optional so pre-existing records stay valid.
    */
   halfBell?: boolean;
+}
+
+/** An unresolved matter preserved by an encounter rather than turned into a task. */
+export interface ProjectOpenLoop {
+  id: string;
+  text: string;
+  /** Wall-clock time when the loop was resolved; absent while still open. */
+  resolvedAt?: number;
 }
 
 /** A completed, recorded deep-work block. */
@@ -171,13 +183,20 @@ export interface DeepWorkSession {
   actualMinutes: number;
   completionStatus: CompletionStatus;
   outputProduced: string;
+  /** Decisions worth preserving for the next encounter. */
+  decisionsMade: string;
   whatRemainsOpen: string;
+  /** Individually resolvable open loops derived from closure. */
+  openLoops: ProjectOpenLoop[];
   /** The preserved next physical action for this project. */
   nextPhysicalAction: string;
   storedWhere: string;
-  attentionQuality: number;
-  energyAfter: number;
-  clarityAfter: number;
+  /** 1–5, or null when the user explicitly chose "Not measured". */
+  attentionQuality: number | null;
+  /** 1–5, or null when the user explicitly chose "Not measured". */
+  energyAfter: number | null;
+  /** 1–5, or null when the user explicitly chose "Not measured". */
+  clarityAfter: number | null;
   distractions: DistractionLog[];
   blockingEvents: BlockingEvent[];
   /** Present only when the chamber was left before the timer expired. */
@@ -186,11 +205,40 @@ export interface DeepWorkSession {
 
 /** Continuity preserved between blocks so a project can be resumed cleanly. */
 export interface StoredProjectContinuity {
+  projectId: string;
   projectName: string;
   projectType: ProjectType;
   priority: PriorityLevel;
   nextPhysicalAction: string;
   updatedAt: number;
+  /**
+   * An optional appointed hour of return (ms since epoch), chosen while
+   * parking the project. Held on the parked-project card as an invitation,
+   * never a deadline. Optional so pre-existing records stay valid.
+   */
+  returnAt?: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* Ambient soundscape                                                  */
+/* ------------------------------------------------------------------ */
+
+export const SOUNDSCAPES = ["brook", "rain", "night", "pines"] as const;
+export type Soundscape = (typeof SOUNDSCAPES)[number];
+
+export const SOUNDSCAPE_LABELS: Record<Soundscape, string> = {
+  brook: "Brook",
+  rain: "Rain",
+  night: "Night",
+  pines: "Pines",
+};
+
+/** The user's ambient-sound choices, persisted together under one key. */
+export interface SoundtrackPrefs {
+  enabled: boolean;
+  scape: Soundscape;
+  /** 0–1, scaled under the app's fixed loudness ceiling. */
+  volume: number;
 }
 
 /** Phases during which an in-flight session can be recovered after a refresh. */
@@ -219,6 +267,13 @@ export interface ActiveSessionState {
   /** Smallest useful action committed to during an avoidance check. */
   microCommitment: string | null;
   /**
+   * Ids of recovery decisions already applied (e.g. "Continue for 3
+   * minutes"). Each decision extends the block exactly once — a duplicate
+   * dispatch of the same decision must not stack more time. Optional so
+   * pre-existing in-flight sessions stay valid.
+   */
+  recoveryExtensions?: string[];
+  /**
    * The vessel: thoughts set down during the Preparation Ritual so the mind
    * can release them for the block. Reviewed at Closure. Optional so
    * pre-existing in-flight sessions stay valid.
@@ -226,4 +281,63 @@ export interface ActiveSessionState {
   sweep?: string[];
   distractions: DistractionLog[];
   blockingEvents: BlockingEvent[];
+}
+
+/* ------------------------------------------------------------------ */
+/* Ceremony drafts                                                     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * A rating as it exists inside a form: a chosen 1–5, an explicit
+ * "not-measured", or null while still unanswered. Only the first two can be
+ * submitted; unanswered never leaves the form.
+ */
+export type DraftRating = number | "not-measured" | null;
+
+/**
+ * The Session Setup ceremony, mid-answer. Persisted on every change so a
+ * refresh returns the user to the same step with the same entered values.
+ * This mirrors the form's raw state (unvalidated strings and unanswered
+ * nulls), so it lives apart from the validated SessionSetup.
+ */
+export interface SetupDraft {
+  /** Stable across refresh so a resumed project cannot lose its identity. */
+  projectId: string;
+  step: number;
+  projectName: string;
+  projectType: ProjectType | null;
+  priority: PriorityLevel | null;
+  /** A preset's minutes as a string, "custom", or null while unchosen. */
+  durationChoice: string | null;
+  customMinutes: string;
+  doneLooksLike: string;
+  nextPhysicalAction: string;
+  expectedDistractions: ExpectedDistraction[];
+  halfBell: boolean;
+  countermeasure: string;
+  energyBefore: DraftRating;
+  clarityBefore: DraftRating;
+}
+
+/**
+ * The Closure ceremony, mid-answer. sessionKey ties the draft to one block
+ * (its chamber-entry timestamp) so a stale draft can never attach itself to
+ * a later session.
+ */
+export interface ClosureDraft {
+  sessionKey: number;
+  step: number;
+  outputProduced: string;
+  decisionsMade: string;
+  completionStatus: CompletionStatus | null;
+  /** Raw input string, as typed. */
+  actualMinutes: string;
+  attentionQuality: DraftRating;
+  energyAfter: DraftRating;
+  clarityAfter: DraftRating;
+  whatRemainsOpen: string;
+  nextPhysicalAction: string;
+  storedWhere: string;
+  /** Vessel items marked to carry into "what remains open". */
+  carried: string[];
 }

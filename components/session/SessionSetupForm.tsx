@@ -2,15 +2,23 @@
 
 /**
  * Session Setup as a ceremony — one question at a time, in the spirit of
- * ichigo ichie. Each step validates before the next is offered.
+ * ichigo ichie. Each step validates before the next is offered. Nothing is
+ * assumed on the user's behalf: priority, duration, and the readiness
+ * measurements all begin unanswered.
+ *
+ * Every answer (and the current step) is persisted as a draft, so a refresh
+ * mid-ceremony returns the user to the same question with the same words.
+ * The draft is cleared on submission or an explicit cancel.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type {
+  DraftRating,
   ExpectedDistraction,
   PriorityLevel,
   ProjectType,
   SessionSetup,
+  SetupDraft,
 } from "@/types";
 import {
   DURATION_PRESETS,
@@ -20,11 +28,14 @@ import {
   PROJECT_TYPES,
 } from "@/types";
 import {
+  halfBellEligible,
   validateCustomMinutes,
   validateDoneLooksLike,
   validateNextPhysicalAction,
   validateProjectName,
 } from "@/lib/validation";
+import { clearSetupDraft, saveSetupDraft } from "@/lib/storage";
+import { createId } from "@/lib/id";
 import StepFlow, { type FlowStep } from "@/components/ui/StepFlow";
 import { TextAreaField, TextField } from "@/components/ui/Field";
 import {
@@ -36,6 +47,8 @@ import Mantra from "@/components/zen/Mantra";
 
 interface SessionSetupFormProps {
   prefill: Partial<SessionSetup> | null;
+  /** A mid-ceremony draft recovered at boot; wins over prefill when present. */
+  draft: SetupDraft | null;
   onSubmit: (setup: SessionSetup) => void;
   onCancel: () => void;
 }
@@ -45,62 +58,124 @@ interface FieldError {
   hint?: string;
 }
 
+/** A prefilled rating is an explicit prior answer; null meant "Not measured". */
+function ratingFromPrefill(value: number | null | undefined): DraftRating {
+  if (value === undefined) return null;
+  return value === null ? "not-measured" : value;
+}
+
 export default function SessionSetupForm({
   prefill,
+  draft,
   onSubmit,
   onCancel,
 }: SessionSetupFormProps) {
   const presetMinutes = DURATION_PRESETS.map((p) => p.minutes);
   const prefillMinutes = prefill?.plannedMinutes;
 
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(draft?.step ?? 0);
+  const [projectId] = useState(
+    () => draft?.projectId ?? prefill?.projectId ?? createId(),
+  );
 
-  const [projectName, setProjectName] = useState(prefill?.projectName ?? "");
+  const [projectName, setProjectName] = useState(
+    draft ? draft.projectName : (prefill?.projectName ?? ""),
+  );
   const [projectType, setProjectType] = useState<ProjectType | null>(
-    prefill?.projectType ?? null,
+    draft ? draft.projectType : (prefill?.projectType ?? null),
   );
-  const [priority, setPriority] = useState<PriorityLevel>(
-    prefill?.priority ?? "Important",
+  const [priority, setPriority] = useState<PriorityLevel | null>(
+    draft ? draft.priority : (prefill?.priority ?? null),
   );
-  const [durationChoice, setDurationChoice] = useState<string>(
-    prefillMinutes === undefined
-      ? "45"
-      : presetMinutes.includes(prefillMinutes)
-        ? String(prefillMinutes)
-        : "custom",
+  const [durationChoice, setDurationChoice] = useState<string | null>(
+    draft
+      ? draft.durationChoice
+      : prefillMinutes === undefined
+        ? null
+        : presetMinutes.includes(prefillMinutes)
+          ? String(prefillMinutes)
+          : "custom",
   );
   const [customMinutes, setCustomMinutes] = useState(
-    prefillMinutes !== undefined && !presetMinutes.includes(prefillMinutes)
-      ? String(prefillMinutes)
-      : "",
+    draft
+      ? draft.customMinutes
+      : prefillMinutes !== undefined && !presetMinutes.includes(prefillMinutes)
+        ? String(prefillMinutes)
+        : "",
   );
   const [doneLooksLike, setDoneLooksLike] = useState(
-    prefill?.doneLooksLike ?? "",
+    draft ? draft.doneLooksLike : (prefill?.doneLooksLike ?? ""),
   );
   const [nextPhysicalAction, setNextPhysicalAction] = useState(
-    prefill?.nextPhysicalAction ?? "",
+    draft ? draft.nextPhysicalAction : (prefill?.nextPhysicalAction ?? ""),
   );
   const [expectedDistractions, setExpectedDistractions] = useState<
     ExpectedDistraction[]
-  >(prefill?.expectedDistractions ?? []);
-  const [halfBell, setHalfBell] = useState(prefill?.halfBell ?? false);
-  const [countermeasure, setCountermeasure] = useState(
-    prefill?.countermeasure ?? "",
+  >(draft ? draft.expectedDistractions : (prefill?.expectedDistractions ?? []));
+  const [halfBell, setHalfBell] = useState(
+    draft ? draft.halfBell : (prefill?.halfBell ?? false),
   );
-  const [energyBefore, setEnergyBefore] = useState(prefill?.energyBefore ?? 3);
-  const [clarityBefore, setClarityBefore] = useState(
-    prefill?.clarityBefore ?? 3,
+  const [countermeasure, setCountermeasure] = useState(
+    draft ? draft.countermeasure : (prefill?.countermeasure ?? ""),
+  );
+  const [energyBefore, setEnergyBefore] = useState<DraftRating>(
+    draft ? draft.energyBefore : ratingFromPrefill(prefill?.energyBefore),
+  );
+  const [clarityBefore, setClarityBefore] = useState<DraftRating>(
+    draft ? draft.clarityBefore : ratingFromPrefill(prefill?.clarityBefore),
   );
 
   const [nameError, setNameError] = useState<string | null>(null);
   const [typeError, setTypeError] = useState<string | null>(null);
+  const [priorityError, setPriorityError] = useState<string | null>(null);
   const [durationError, setDurationError] = useState<string | null>(null);
   const [doneError, setDoneError] = useState<FieldError | null>(null);
   const [actionError, setActionError] = useState<FieldError | null>(null);
   const [distractionError, setDistractionError] = useState<string | null>(null);
+  const [energyError, setEnergyError] = useState<string | null>(null);
+  const [clarityError, setClarityError] = useState<string | null>(null);
+
+  // Persist the ceremony as it progresses, so a refresh loses nothing.
+  useEffect(() => {
+    saveSetupDraft({
+      projectId,
+      step,
+      projectName,
+      projectType,
+      priority,
+      durationChoice,
+      customMinutes,
+      doneLooksLike,
+      nextPhysicalAction,
+      expectedDistractions,
+      halfBell,
+      countermeasure,
+      energyBefore,
+      clarityBefore,
+    });
+  }, [
+    projectId,
+    step,
+    projectName,
+    projectType,
+    priority,
+    durationChoice,
+    customMinutes,
+    doneLooksLike,
+    nextPhysicalAction,
+    expectedDistractions,
+    halfBell,
+    countermeasure,
+    energyBefore,
+    clarityBefore,
+  ]);
 
   const plannedMinutes = () =>
     durationChoice === "custom" ? Number(customMinutes) : Number(durationChoice);
+
+  // The bell is only offered once a chosen duration makes it meaningful.
+  const bellEligible =
+    durationChoice !== null && halfBellEligible(plannedMinutes());
 
   const steps: FlowStep[] = [
     {
@@ -168,9 +243,20 @@ export default function SessionSetupForm({
             description: PRIORITY_DESCRIPTIONS[p],
           }))}
           value={priority}
-          onChange={setPriority}
+          onChange={(v) => {
+            setPriority(v);
+            setPriorityError(null);
+          }}
+          error={priorityError ?? undefined}
         />
       ),
+      validate: () => {
+        if (!priority) {
+          setPriorityError("Choose how sacred this work is.");
+          return false;
+        }
+        return true;
+      },
     },
     {
       key: "duration",
@@ -219,7 +305,10 @@ export default function SessionSetupForm({
                 name="duration"
                 value="custom"
                 checked={durationChoice === "custom"}
-                onChange={() => setDurationChoice("custom")}
+                onChange={() => {
+                  setDurationChoice("custom");
+                  setDurationError(null);
+                }}
                 className="peer sr-only"
               />
               <span className="font-sans text-sm text-ink peer-focus-visible:underline">
@@ -259,38 +348,44 @@ export default function SessionSetupForm({
             </p>
           )}
 
-          <label
-            className={`mt-4 flex cursor-pointer items-start gap-2.5 rounded-md border px-4 py-3 transition-colors duration-150 ${
-              halfBell
-                ? "border-jade/70 bg-jade/[0.08]"
-                : "border-line bg-paper hover:border-stone"
-            }`}
-          >
-            <input
-              type="checkbox"
-              checked={halfBell}
-              onChange={() => setHalfBell(!halfBell)}
-              className="peer sr-only"
-            />
-            <span
-              aria-hidden="true"
-              className={`mt-[0.4rem] size-2 shrink-0 rounded-full border transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-bronze ${
-                halfBell ? "border-jade bg-jade" : "border-stone bg-transparent"
+          {bellEligible && (
+            <label
+              className={`mt-4 flex cursor-pointer items-start gap-2.5 rounded-md border px-4 py-3 transition-colors duration-150 ${
+                halfBell
+                  ? "border-jade/70 bg-jade/[0.08]"
+                  : "border-line bg-paper hover:border-stone"
               }`}
-            />
-            <span className="flex flex-col">
-              <span className="font-sans text-sm text-ink">
-                Sound one soft bell at the midpoint
+            >
+              <input
+                type="checkbox"
+                checked={halfBell}
+                onChange={() => setHalfBell(!halfBell)}
+                className="peer sr-only"
+              />
+              <span
+                aria-hidden="true"
+                className={`mt-[0.4rem] size-2 shrink-0 rounded-full border transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-bronze ${
+                  halfBell ? "border-jade bg-jade" : "border-stone bg-transparent"
+                }`}
+              />
+              <span className="flex flex-col">
+                <span className="font-sans text-sm text-ink">
+                  Sound one soft bell at the midpoint
+                </span>
+                <span className="mt-0.5 text-sm text-ink-soft">
+                  A single distant strike to call a drifting mind back. Blocks of
+                  thirty minutes or more.
+                </span>
               </span>
-              <span className="mt-0.5 text-sm text-ink-soft">
-                A single distant strike to call a drifting mind back. Blocks of
-                thirty minutes or more.
-              </span>
-            </span>
-          </label>
+            </label>
+          )}
         </fieldset>
       ),
       validate: () => {
+        if (durationChoice === null) {
+          setDurationError("Choose how long you will sit.");
+          return false;
+        }
         if (durationChoice !== "custom") return true;
         const check = validateCustomMinutes(customMinutes);
         if (!check.ok) {
@@ -408,12 +503,24 @@ export default function SessionSetupForm({
             legend="Energy before"
             name="energy-before"
             value={energyBefore}
-            onChange={setEnergyBefore}
+            onChange={(v) => {
+              setEnergyBefore(v);
+              setEnergyError(null);
+            }}
             lowLabel="Low"
             highLabel="High"
+            allowNotMeasured
+            error={energyError ?? undefined}
           />
         </div>
       ),
+      validate: () => {
+        if (energyBefore === null) {
+          setEnergyError("Choose a number — or mark it not measured.");
+          return false;
+        }
+        return true;
+      },
     },
     {
       key: "clarity",
@@ -424,12 +531,24 @@ export default function SessionSetupForm({
             legend="Clarity before"
             name="clarity-before"
             value={clarityBefore}
-            onChange={setClarityBefore}
+            onChange={(v) => {
+              setClarityBefore(v);
+              setClarityError(null);
+            }}
             lowLabel="Foggy"
             highLabel="Clear"
+            allowNotMeasured
+            error={clarityError ?? undefined}
           />
         </div>
       ),
+      validate: () => {
+        if (clarityBefore === null) {
+          setClarityError("Choose a number — or mark it not measured.");
+          return false;
+        }
+        return true;
+      },
     },
   ];
 
@@ -440,22 +559,30 @@ export default function SessionSetupForm({
       step={step}
       onStepChange={setStep}
       completeLabel="Review the Block"
-      onComplete={() =>
+      onComplete={() => {
+        // The ceremony is complete — the draft has served its purpose.
+        clearSetupDraft();
         onSubmit({
+          projectId,
           projectName: projectName.trim(),
           projectType: projectType!,
-          priority,
+          priority: priority!,
           plannedMinutes: plannedMinutes(),
           doneLooksLike: doneLooksLike.trim(),
           nextPhysicalAction: nextPhysicalAction.trim(),
           expectedDistractions,
           countermeasure: countermeasure.trim(),
-          energyBefore,
-          clarityBefore,
-          halfBell,
-        })
-      }
-      onBackFromFirst={onCancel}
+          energyBefore: energyBefore === "not-measured" ? null : (energyBefore as number),
+          clarityBefore:
+            clarityBefore === "not-measured" ? null : (clarityBefore as number),
+          halfBell: bellEligible ? halfBell : false,
+        });
+      }}
+      onBackFromFirst={() => {
+        // An explicit cancel discards the draft with the ceremony.
+        clearSetupDraft();
+        onCancel();
+      }}
       backFromFirstLabel="Return home"
       footer={<Mantra rotate className="mx-auto max-w-sm text-sm" />}
     />

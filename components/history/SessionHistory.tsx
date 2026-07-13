@@ -25,6 +25,11 @@ function Row({ term, children }: { term: string; children: React.ReactNode }) {
   );
 }
 
+/** An honest rating: the number the user chose, or "Not measured" — never a stand-in. */
+function ratingText(value: number | null): string {
+  return value === null ? "Not measured" : String(value);
+}
+
 function SessionDetail({
   session,
   onBack,
@@ -72,12 +77,18 @@ function SessionDetail({
             </span>
           </Row>
         )}
-        <Row term="Attention quality">{session.attentionQuality} / 5</Row>
+        <Row term="Attention quality">
+          {session.attentionQuality === null
+            ? "Not measured"
+            : `${session.attentionQuality} / 5`}
+        </Row>
         <Row term="Energy">
-          {session.setup.energyBefore} → {session.energyAfter}
+          {ratingText(session.setup.energyBefore)} →{" "}
+          {ratingText(session.energyAfter)}
         </Row>
         <Row term="Clarity">
-          {session.setup.clarityBefore} → {session.clarityAfter}
+          {ratingText(session.setup.clarityBefore)} →{" "}
+          {ratingText(session.clarityAfter)}
         </Row>
         <Row term="Next physical action">{session.nextPhysicalAction}</Row>
         {session.storedWhere && <Row term="Stored at">{session.storedWhere}</Row>}
@@ -220,7 +231,10 @@ export default function SessionHistory({
                         {s.setup.projectType} · {s.setup.priority} ·{" "}
                         {s.setup.plannedMinutes} min planned ·{" "}
                         {s.actualMinutes} min worked · {s.completionStatus} ·
-                        attention {s.attentionQuality}/5
+                        attention{" "}
+                        {s.attentionQuality === null
+                          ? "not measured"
+                          : `${s.attentionQuality}/5`}
                       </p>
                       <p className="mt-2 line-clamp-2 text-sm text-ink">
                         {s.outputProduced}

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { DistractionType } from "@/types";
 import { DISTRACTION_TYPES } from "@/types";
+import { validateDistractionDetail } from "@/lib/validation";
 import Button from "@/components/ui/Button";
 import Modal from "@/components/ui/Modal";
 import { RadioCardGroup } from "@/components/ui/RadioGroup";
@@ -19,10 +20,16 @@ export default function DistractionCaptureModal({
   const [type, setType] = useState<DistractionType | null>(null);
   const [description, setDescription] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [descriptionError, setDescriptionError] = useState<string | null>(null);
 
   const save = (obeyed: boolean) => {
     if (!type) {
       setError("Name the kind of pull this was.");
+      return;
+    }
+    const detail = validateDistractionDetail(type, description);
+    if (!detail.ok) {
+      setDescriptionError(detail.message!);
       return;
     }
     onSave(type, description.trim(), obeyed);
@@ -58,10 +65,26 @@ export default function DistractionCaptureModal({
             id="distraction-description"
             rows={2}
             value={description}
-            onChange={(e) => setDescription(e.target.value)}
+            onChange={(e) => {
+              setDescription(e.target.value);
+              setDescriptionError(null);
+            }}
             placeholder="Check whether the email arrived…"
+            aria-invalid={descriptionError ? true : undefined}
+            aria-describedby={
+              descriptionError ? "distraction-description-error" : undefined
+            }
             className="w-full resize-y rounded-md border border-line bg-paper px-3 py-2 text-base text-ink placeholder:text-stone"
           />
+          {descriptionError && (
+            <p
+              id="distraction-description-error"
+              className="font-sans text-sm text-clay"
+              role="status"
+            >
+              {descriptionError}
+            </p>
+          )}
         </div>
 
         <div>

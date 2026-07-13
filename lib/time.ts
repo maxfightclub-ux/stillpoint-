@@ -15,6 +15,11 @@ export function formatMinutes(minutes: number): string {
   return `${minutes} min`;
 }
 
+/** "1 minute", "45 minutes" — for prose, where "min" would be curt. */
+export function formatMinutesText(minutes: number): string {
+  return `${minutes} minute${minutes === 1 ? "" : "s"}`;
+}
+
 /**
  * A calm duration for accumulated project time: "45 min" under an hour,
  * "2h" on the hour, "2h 15m" otherwise.
@@ -35,6 +40,20 @@ export function formatDateTime(timestamp: number): string {
     hour: "numeric",
     minute: "2-digit",
   });
+}
+
+/** "today at 3:00 PM", "tomorrow at 3:00 PM", or a full date further out. */
+export function formatAppointedTime(
+  timestamp: number,
+  now: number = Date.now(),
+): string {
+  const time = new Date(timestamp).toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  if (isSameLocalDay(timestamp, now)) return `today at ${time}`;
+  if (isSameLocalDay(timestamp, now + 86_400_000)) return `tomorrow at ${time}`;
+  return formatDateTime(timestamp);
 }
 
 export function formatDate(timestamp: number): string {

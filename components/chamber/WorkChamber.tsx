@@ -17,6 +17,7 @@ import type {
 } from "@/types";
 import { useChamberTimer } from "@/hooks/useChamberTimer";
 import { formatClock } from "@/lib/time";
+import { HALF_BELL_MIN_MINUTES } from "@/lib/validation";
 import { playBell, playHalfBell } from "@/lib/bell";
 import { randomMantra } from "@/lib/mantras";
 import Button from "@/components/ui/Button";
@@ -42,7 +43,8 @@ interface WorkChamberProps {
     elapsedSeconds: number,
     newNextAction?: string,
   ) => void;
-  onCommitMicroAction: (text: string) => void;
+  /** Apply one three-minute recovery extension (idempotent per decision). */
+  onContinueThreeMinutes: (decisionId: string, smallestAction: string) => void;
   onEnd: (reason: EarlyExitReason | null, expired: boolean) => void;
 }
 
@@ -50,7 +52,7 @@ export default function WorkChamber({
   active,
   onCaptureDistraction,
   onRecordBlocking,
-  onCommitMicroAction,
+  onContinueThreeMinutes,
   onEnd,
 }: WorkChamberProps) {
   const [openModal, setOpenModal] = useState<OpenModal>(null);
@@ -84,13 +86,22 @@ export default function WorkChamber({
   // the final minute. Seeded on mount so a refresh past the midpoint never
   // fires a stale catch-up strike.
   const halfPoint = Math.floor(totalSeconds / 2);
+  // Eligibility follows the *planned* block: an extension never arms a bell
+  // the user was never offered.
   const halfBellArmed =
-    active.setup.halfBell === true && totalSeconds >= 1800;
+    active.setup.halfBell === true &&
+    active.plannedSeconds >= HALF_BELL_MIN_MINUTES * 60;
   const halfRung = useRef(false);
   useEffect(() => {
-    halfRung.current =
+    // One strike per block: mark the bell spent when past the midpoint, and
+    // never un-mark it — a recovery extension moves the midpoint later, but
+    // must not re-arm a bell that has already sounded.
+    if (
       active.chamberEnteredAt !== null &&
-      Math.floor((Date.now() - active.chamberEnteredAt) / 1000) >= halfPoint;
+      Math.floor((Date.now() - active.chamberEnteredAt) / 1000) >= halfPoint
+    ) {
+      halfRung.current = true;
+    }
   }, [active.chamberEnteredAt, halfPoint]);
   useEffect(() => {
     if (!halfBellArmed || halfRung.current) return;
@@ -274,8 +285,8 @@ export default function WorkChamber({
             setOpenModal(null);
             onEnd(reason, false);
           }}
-          onContinueThreeMinutes={(smallestAction) => {
-            if (smallestAction) onCommitMicroAction(smallestAction);
+          onContinueThreeMinutes={(decisionId, smallestAction) => {
+            onContinueThreeMinutes(decisionId, smallestAction);
             setOpenModal(null);
           }}
         />

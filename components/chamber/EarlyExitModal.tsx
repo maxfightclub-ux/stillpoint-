@@ -3,14 +3,19 @@
 import { useState } from "react";
 import type { EarlyExitReason } from "@/types";
 import { EARLY_EXIT_REASONS } from "@/types";
+import { createId } from "@/lib/id";
 import Button from "@/components/ui/Button";
 import Modal from "@/components/ui/Modal";
 import { RadioCardGroup } from "@/components/ui/RadioGroup";
 
 interface EarlyExitModalProps {
   onEnd: (reason: EarlyExitReason) => void;
-  /** Return to the chamber with a three-minute micro-commitment. */
-  onContinueThreeMinutes: (smallestAction: string) => void;
+  /**
+   * Return to the chamber with three truthful extra minutes and an optional
+   * micro-commitment. decisionId identifies this one offer, so a repeated
+   * click can never apply the same extension twice.
+   */
+  onContinueThreeMinutes: (decisionId: string, smallestAction: string) => void;
   onClose: () => void;
 }
 
@@ -21,10 +26,14 @@ export default function EarlyExitModal({
 }: EarlyExitModalProps) {
   const [reason, setReason] = useState<EarlyExitReason | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [avoidanceStep, setAvoidanceStep] = useState(false);
+  // Non-null while the avoidance step is shown; its value names the one
+  // recovery decision this step may apply.
+  const [avoidanceDecision, setAvoidanceDecision] = useState<string | null>(
+    null,
+  );
   const [smallestAction, setSmallestAction] = useState("");
 
-  if (avoidanceStep) {
+  if (avoidanceDecision !== null) {
     return (
       <Modal
         title="One small thing first"
@@ -51,7 +60,9 @@ export default function EarlyExitModal({
           </div>
           <div className="flex flex-col gap-2">
             <Button
-              onClick={() => onContinueThreeMinutes(smallestAction.trim())}
+              onClick={() =>
+                onContinueThreeMinutes(avoidanceDecision, smallestAction.trim())
+              }
             >
               Continue for 3 minutes
             </Button>
@@ -95,7 +106,7 @@ export default function EarlyExitModal({
                 return;
               }
               if (reason === "Avoidance / resistance") {
-                setAvoidanceStep(true);
+                setAvoidanceDecision(createId());
                 return;
               }
               onEnd(reason);

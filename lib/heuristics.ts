@@ -37,7 +37,8 @@ export function sessionsForDay(
 
 /**
  * Best Block heuristic, in order:
- *   1. highest attention quality;
+ *   1. highest attention quality — an unmeasured attention (null) ranks
+ *      below any measured rating, never as an assumed value;
  *   2. tie → fewer obeyed distractions;
  *   3. tie → more actual minutes worked.
  * Requires at least one block; with exactly one block it is reported as the
@@ -46,8 +47,10 @@ export function sessionsForDay(
 export function bestBlock(sessions: DeepWorkSession[]): DeepWorkSession | null {
   if (sessions.length === 0) return null;
   return [...sessions].sort((a, b) => {
-    if (b.attentionQuality !== a.attentionQuality) {
-      return b.attentionQuality - a.attentionQuality;
+    const aAttention = a.attentionQuality ?? 0;
+    const bAttention = b.attentionQuality ?? 0;
+    if (bAttention !== aAttention) {
+      return bAttention - aAttention;
     }
     const aObeyed = a.distractions.filter((d) => d.obeyed).length;
     const bObeyed = b.distractions.filter((d) => d.obeyed).length;
@@ -91,7 +94,8 @@ export interface ProjectDay {
 
 /** A project's accumulated record: total time spent and the date of each session. */
 export interface ProjectSummary {
-  /** The grouping identity — the trimmed project name (case preserved). */
+  /** Stable relational identity; display names may collide or change. */
+  projectId: string;
   projectName: string;
   /** Resolved from the most recent session, since type can drift. */
   projectType: ProjectType;
@@ -146,19 +150,15 @@ function groupByDay(newestFirst: DeepWorkSession[]): ProjectDay[] {
  * Group completed sessions by project to show total time spent and the date of
  * each session.
  *
- * The grouping key is the trimmed project name. It is intentionally
- * case-sensitive: "Thesis" and "Thesis " merge (a stray space is a typo), but
- * "thesis" and "Thesis" stay separate, because silently folding case would
- * surprise the user. projectType and priority resolve from the most recent
- * session ("latest wins"). Pure and derived on render from the sessions already
- * in storage — nothing new is persisted.
+ * Group by stable project id. Names are display metadata: two projects may
+ * share a name, and renaming one never severs its encounter history.
  */
 export function summarizeProjects(
   sessions: DeepWorkSession[],
 ): ProjectSummary[] {
   const groups = new Map<string, DeepWorkSession[]>();
   for (const session of sessions) {
-    const key = session.setup.projectName.trim();
+    const key = session.setup.projectId;
     const existing = groups.get(key);
     if (existing) existing.push(session);
     else groups.set(key, [session]);
@@ -169,6 +169,7 @@ export function summarizeProjects(
     const newestFirst = [...group].sort((a, b) => b.endedAt - a.endedAt);
     const mostRecent = newestFirst[0];
     summaries.push({
+      projectId: mostRecent.setup.projectId,
       projectName: mostRecent.setup.projectName.trim(),
       projectType: mostRecent.setup.projectType,
       priority: mostRecent.setup.priority,
@@ -191,7 +192,8 @@ export function summarizeProjects(
   return summaries.sort(
     (a, b) =>
       b.lastWorkedAt - a.lastWorkedAt ||
-      a.projectName.localeCompare(b.projectName),
+      a.projectName.localeCompare(b.projectName) ||
+      a.projectId.localeCompare(b.projectId),
   );
 }
 

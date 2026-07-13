@@ -8,24 +8,46 @@
 import { useState } from "react";
 import type { DeepWorkSession, TransitionRole } from "@/types";
 import { TRANSITION_ROLES } from "@/types";
+import { formatAppointedTime } from "@/lib/time";
 import Button from "@/components/ui/Button";
 import Screen from "@/components/ui/Screen";
 import { RadioCardGroup } from "@/components/ui/RadioGroup";
+
+/** The next occurrence of a "HH:MM" wall-clock time — today, or tomorrow if
+ * that time has already passed. */
+function nextOccurrence(time: string): number | null {
+  const [h, m] = time.split(":").map(Number);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+  const d = new Date();
+  d.setHours(h, m, 0, 0);
+  if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1);
+  return d.getTime();
+}
 
 interface ProjectTransitionProps {
   previousSession: DeepWorkSession;
   /** Preserve a lingering thought against the previous session's record. */
   onCarryThought: (text: string) => void;
+  /** Set (or clear, with null) the parked project's appointed return hour. */
+  onAppointReturn: (at: number | null) => void;
   onBeginSetup: (role: TransitionRole) => void;
 }
 
 export default function ProjectTransition({
   previousSession,
   onCarryThought,
+  onAppointReturn,
   onBeginSetup,
 }: ProjectTransitionProps) {
   const [step, setStep] = useState(0);
   const [lingering, setLingering] = useState("");
+  const [returnTime, setReturnTime] = useState("");
+  // Computed from returnTime in its change handler (not in render, which
+  // must stay pure — resolving "today or tomorrow" reads the clock).
+  const [appointed, setAppointed] = useState<{
+    at: number;
+    label: string;
+  } | null>(null);
   const [role, setRole] = useState<TransitionRole | null>(null);
   const [roleError, setRoleError] = useState<string | null>(null);
 
@@ -63,11 +85,43 @@ export default function ProjectTransition({
     {
       title: "The previous project is parked, not lost.",
       content: (
-        <div className="w-full max-w-md rounded-md border border-line bg-paper px-5 py-4 text-left">
-          <p className="font-sans text-xs uppercase tracking-widest text-stone">
-            {previousSession.setup.projectName} — preserved next action
-          </p>
-          <p className="mt-2 text-ink">{previousSession.nextPhysicalAction}</p>
+        <div className="w-full max-w-md text-left">
+          <div className="rounded-md border border-line bg-paper px-5 py-4">
+            <p className="font-sans text-xs uppercase tracking-widest text-stone">
+              {previousSession.setup.projectName} — preserved next action
+            </p>
+            <p className="mt-2 text-ink">{previousSession.nextPhysicalAction}</p>
+          </div>
+          <div className="mt-5">
+            <label
+              htmlFor="return-hour"
+              className="block font-sans text-sm text-ink-soft"
+            >
+              If you wish, appoint an hour of return. The parked card on the
+              home screen will hold it — an invitation, not a deadline.
+            </label>
+            <input
+              id="return-hour"
+              type="time"
+              value={returnTime}
+              onChange={(e) => {
+                const value = e.target.value;
+                setReturnTime(value);
+                const at = value ? nextOccurrence(value) : null;
+                setAppointed(
+                  at === null
+                    ? null
+                    : { at, label: formatAppointedTime(at) },
+                );
+              }}
+              className="mt-2 rounded-md border border-line bg-paper px-3 py-2 font-sans text-base text-ink"
+            />
+            {appointed !== null && (
+              <p className="mt-2 font-sans text-sm text-stone">
+                Held for {appointed.label}.
+              </p>
+            )}
+          </div>
         </div>
       ),
     },
@@ -155,6 +209,11 @@ export default function ProjectTransition({
                 if (step === 1 && lingering.trim() !== "") {
                   onCarryThought(lingering.trim());
                   setLingering("");
+                }
+                // Commit (or, after backtracking, clear) the appointed hour
+                // when leaving the parked-project step.
+                if (step === 2) {
+                  onAppointReturn(appointed?.at ?? null);
                 }
                 setStep(step + 1);
               }}

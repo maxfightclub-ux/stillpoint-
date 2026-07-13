@@ -83,8 +83,10 @@ export default function DailyClosure({ sessions, onHome }: DailyClosureProps) {
               {summary.bestBlock ? (
                 <span>
                   {summary.bestBlock.setup.projectName} — attention{" "}
-                  {summary.bestBlock.attentionQuality}/5,{" "}
-                  {summary.bestBlock.actualMinutes} min
+                  {summary.bestBlock.attentionQuality === null
+                    ? "not measured"
+                    : `${summary.bestBlock.attentionQuality}/5`}
+                  , {summary.bestBlock.actualMinutes} min
                 </span>
               ) : (
                 <span className="text-stone">—</span>

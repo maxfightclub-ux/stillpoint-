@@ -5,9 +5,11 @@
  * translates screen-level intents into session-machine actions.
  */
 
+import { useState } from "react";
 import type { ProjectType, TransitionRole } from "@/types";
 import { useSessionMachine } from "@/hooks/useSessionMachine";
 import { createId } from "@/lib/id";
+import { clearClosureDraft, clearSetupDraft } from "@/lib/storage";
 import HomeScreen from "@/components/home/HomeScreen";
 import SessionSetupForm from "@/components/session/SessionSetupForm";
 import SetupReview from "@/components/session/SetupReview";
@@ -36,6 +38,10 @@ const ROLE_TO_TYPE: Partial<Record<TransitionRole, ProjectType>> = {
 export default function StillPointApp() {
   const { state, dispatch } = useSessionMachine();
 
+  // When set, the projects screen opens directly on this project's scroll
+  // (the parked card's "View Project Scroll") instead of the list.
+  const [scrollFocusId, setScrollFocusId] = useState<string | null>(null);
+
   // Until persisted state has loaded, render a quiet empty surface. The
   // server markup and the first client render are identical, so hydration
   // never mismatches.
@@ -55,6 +61,7 @@ export default function StillPointApp() {
         dispatch({
           type: "START_SETUP",
           prefill: {
+            projectId: state.continuity.projectId,
             projectName: state.continuity.projectName,
             projectType: state.continuity.projectType,
             priority: state.continuity.priority,
@@ -62,8 +69,16 @@ export default function StillPointApp() {
           },
         })
       }
+      onViewScroll={() => {
+        if (!state.continuity) return;
+        setScrollFocusId(state.continuity.projectId);
+        dispatch({ type: "GO", to: "projects" });
+      }}
       onReviewHistory={() => dispatch({ type: "GO", to: "history" })}
-      onReviewProjects={() => dispatch({ type: "GO", to: "projects" })}
+      onReviewProjects={() => {
+        setScrollFocusId(null);
+        dispatch({ type: "GO", to: "projects" });
+      }}
       onCloseDay={() => dispatch({ type: "GO", to: "daily-closure" })}
     />
   );
@@ -77,6 +92,7 @@ export default function StillPointApp() {
       return (
         <SessionSetupForm
           prefill={state.setupPrefill}
+          draft={state.setupDraft}
           onSubmit={(setup) => dispatch({ type: "SUBMIT_SETUP", setup })}
           onCancel={() => dispatch({ type: "GO", to: "home" })}
         />
@@ -139,8 +155,13 @@ export default function StillPointApp() {
               },
             })
           }
-          onCommitMicroAction={(text) =>
-            dispatch({ type: "COMMIT_MICRO_ACTION", text })
+          onContinueThreeMinutes={(decisionId, smallestAction) =>
+            dispatch({
+              type: "CONTINUE_THREE_MINUTES",
+              decisionId,
+              smallestAction: smallestAction === "" ? null : smallestAction,
+              now: Date.now(),
+            })
           }
           onEnd={(reason, expired) =>
             dispatch({ type: "END_CHAMBER", now: Date.now(), reason, expired })
@@ -153,6 +174,7 @@ export default function StillPointApp() {
       return (
         <ClosureForm
           active={state.active}
+          draft={state.closureDraft}
           onSubmit={(closure) =>
             dispatch({ type: "SUBMIT_CLOSURE", closure, now: Date.now() })
           }
@@ -180,6 +202,7 @@ export default function StillPointApp() {
             dispatch({
               type: "START_SETUP",
               prefill: {
+                projectId: lastCompleted.setup.projectId,
                 projectName: lastCompleted.setup.projectName,
                 projectType: lastCompleted.setup.projectType,
                 priority: lastCompleted.setup.priority,
@@ -204,6 +227,7 @@ export default function StillPointApp() {
               text,
             })
           }
+          onAppointReturn={(at) => dispatch({ type: "APPOINT_RETURN", at })}
           onBeginSetup={(role) =>
             dispatch({
               type: "START_SETUP",
@@ -224,6 +248,7 @@ export default function StillPointApp() {
             dispatch({
               type: "START_SETUP",
               prefill: {
+                projectId: s.setup.projectId,
                 projectName: s.setup.projectName,
                 projectType: s.setup.projectType,
                 priority: s.setup.priority,
@@ -241,13 +266,47 @@ export default function StillPointApp() {
       return (
         <ProjectHistory
           sessions={state.sessions}
+          continuity={state.continuity}
+          initialProjectId={scrollFocusId}
           onBack={() => dispatch({ type: "GO", to: "home" })}
           onViewSessions={() => dispatch({ type: "GO", to: "history" })}
-          onEditProject={(originalName, edits) =>
-            dispatch({ type: "EDIT_PROJECT", originalName, edits })
+          onResumeProject={(session) =>
+            dispatch({
+              type: "START_SETUP",
+              prefill: {
+                projectId: session.setup.projectId,
+                projectName: session.setup.projectName,
+                projectType: session.setup.projectType,
+                priority: session.setup.priority,
+                nextPhysicalAction:
+                  state.continuity?.projectId === session.setup.projectId
+                    ? state.continuity.nextPhysicalAction
+                    : session.nextPhysicalAction,
+              },
+            })
           }
-          onDeleteProject={(projectName) =>
-            dispatch({ type: "DELETE_PROJECT", projectName })
+          onEditProject={(projectId, edits) =>
+            dispatch({ type: "EDIT_PROJECT", projectId, edits })
+          }
+          onDeleteProject={(projectId) =>
+            dispatch({ type: "DELETE_PROJECT", projectId })
+          }
+          onSetLoopResolved={(sessionId, loopId, resolved) =>
+            dispatch({
+              type: "SET_OPEN_LOOP_RESOLVED",
+              sessionId,
+              loopId,
+              resolved,
+              now: Date.now(),
+            })
+          }
+          onPromoteLoop={(sessionId, loopId) =>
+            dispatch({
+              type: "PROMOTE_OPEN_LOOP",
+              sessionId,
+              loopId,
+              now: Date.now(),
+            })
           }
         />
       );
@@ -270,7 +329,13 @@ export default function StillPointApp() {
       <ZenScene frozen={state.phase === "chamber"} />
       <HomeButton
         phase={state.phase}
-        onHome={() => dispatch({ type: "GO_HOME" })}
+        onHome={() => {
+          // Going home discards the in-flight block; its ceremony drafts
+          // must not outlive it and resurrect on the next boot.
+          if (state.phase === "setup") clearSetupDraft();
+          if (state.phase === "closure") clearClosureDraft();
+          dispatch({ type: "GO_HOME" });
+        }}
       />
       <SoundtrackToggle />
       {screen}

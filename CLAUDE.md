@@ -27,7 +27,9 @@ Next.js App Router + React + TypeScript + Tailwind v4, **localStorage only**. Do
 - `hooks/useChamberTimer.ts` — countdown derived from timestamps (background/refresh-safe); never a ticking counter.
 - `lib/storage.ts` — versioned localStorage envelopes (`STORAGE_VERSION`), centralized keys, structural validation, graceful recovery, v1→v2 migration. Keys: `stillpoint.sessions | continuity | active | soundtrack`.
 - `lib/heuristics.ts` — derived summaries only (Daily Closure, project rollups). House rule: return **types and thresholds, never scores or rates.**
-- `lib/validation.ts` — deterministic vague-answer detection (no AI). `lib/bell.ts` (bonshō + half-bell), `lib/ambience.ts` (brook = bubble synthesis + birds), `lib/mantras.ts` (Musashi/Dōgen/Suzuki), `lib/time.ts`, `types/index.ts` (full data model).
+- `lib/validation.ts` — deterministic vague-answer detection (no AI). `lib/bell.ts` (bonshō + half-bell), `lib/ambience.ts` (four synthesized soundscapes — brook / rain / night / pines — each built behind its own gain bus with a teardown handle so switching crossfades and never stacks; user volume scales under a fixed ceiling), `lib/mantras.ts` (Musashi/Dōgen/Suzuki), `lib/time.ts`, `types/index.ts` (full data model). `hooks/useNow.ts` — shared clock store (render must never call `Date.now()` directly; the react-hooks purity lint enforces this).
+- `stillpoint.soundtrack` stores `{ enabled, scape, volume }`; a legacy plain boolean is still read. `continuity.returnAt` (optional) is the appointed return hour, set in the transition flow and shown on Home's parked card — an invitation, never a deadline.
+- **One parked project.** `stillpoint.continuity` is a single slot: the current next physical action lives there and nowhere else. Promoting an open loop from the Project Scroll re-parks that loop's project — even if a different project was parked — and `returnAt` never carries across projects. This is deliberate; do not add a multi-parked model. Sessions group by stable `setup.projectId` (v4 schema; legacy records get `legacy:<exact-name>` ids), display names are not relational keys, and a thought carried during Project Transition is appended to the previous session as both prose (`whatRemainsOpen`) and a resolvable open loop.
 - Screens: `home/ session/ ritual/ chamber/ closure/ history/ projects/ daily/ transition/`. Primitives: `ui/`. Art: `zen/` (Enso, ZenScene ink horizon, Mantra). Public art: `public/samurai-meditation.png`.
 
 ## Design guardrails (a red team enforces these — honor them)
@@ -43,8 +45,8 @@ Start the dev server, exercise the actual flow in the browser (the preview tools
 ## Deferred ideas (vetted, not yet built)
 
 - **Weekly Hansei reflection ceremony** — must avoid an implicit 7-day denominator (reads as a streak) and must persist drafts (refresh-safe).
-- **Alternative soundscapes** (rain / night / pines) with volume — keep one-click mute; rebuild `ambience.ts` to store node refs for teardown.
-- **Appointed-hour return time** folded into the existing parked-project card (don't add a parallel storage key; reconcile like `continuity`).
+
+Built from this list: alternative soundscapes with volume (2026-07), appointed-hour return time on the parked card (2026-07).
 
 Rejected by red team (do not resurrect without a new case): exit-friction gates, streak-like "return records," ink-record art that scores self-reports, posture takeovers after distraction captures, per-block if-then essay requirements.
 

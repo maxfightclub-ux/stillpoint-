@@ -21,6 +21,11 @@ function Row({ term, children }: { term: string; children: React.ReactNode }) {
   );
 }
 
+/** An honest rating: the number the user chose, or "Not measured" — never a stand-in. */
+function ratingText(value: number | null): string {
+  return value === null ? "Not measured" : String(value);
+}
+
 export default function BlockComplete({
   session,
   onContinueProject,
@@ -58,12 +63,18 @@ export default function BlockComplete({
         <Row term="Output produced">{session.outputProduced}</Row>
         <Row term="Distractions captured">{captured}</Row>
         <Row term="Distractions obeyed">{obeyed}</Row>
-        <Row term="Attention quality">{session.attentionQuality} / 5</Row>
+        <Row term="Attention quality">
+          {session.attentionQuality === null
+            ? "Not measured"
+            : `${session.attentionQuality} / 5`}
+        </Row>
         <Row term="Energy">
-          {session.setup.energyBefore} → {session.energyAfter}
+          {ratingText(session.setup.energyBefore)} →{" "}
+          {ratingText(session.energyAfter)}
         </Row>
         <Row term="Clarity">
-          {session.setup.clarityBefore} → {session.clarityAfter}
+          {ratingText(session.setup.clarityBefore)} →{" "}
+          {ratingText(session.clarityAfter)}
         </Row>
         <Row term="Next physical action">{session.nextPhysicalAction}</Row>
         {session.storedWhere && (

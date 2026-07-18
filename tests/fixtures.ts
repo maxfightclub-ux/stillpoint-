@@ -93,6 +93,7 @@ export function makeAppState(overrides: Partial<AppState> = {}): AppState {
     lastCompletedId: null,
     setupDraft: null,
     closureDraft: null,
+    setupSwift: false,
     ...overrides,
   };
 }

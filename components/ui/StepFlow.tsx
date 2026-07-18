@@ -6,6 +6,7 @@
  */
 
 import Button from "@/components/ui/Button";
+import { useSpokenQuestion } from "@/hooks/useVoiceGuide";
 
 export interface FlowStep {
   key: string;
@@ -47,6 +48,9 @@ export default function StepFlow({
   const current = steps[clamped];
   const isLast = clamped === steps.length - 1;
 
+  // The guide asks each question aloud as it appears.
+  useSpokenQuestion(current.title);
+
   const advance = () => {
     if (current.validate && !current.validate()) return;
     if (isLast) onComplete();
@@ -59,49 +63,60 @@ export default function StepFlow({
         {kicker}
       </p>
 
-      <div
-        className="mt-6 flex items-center gap-2"
-        role="img"
-        aria-label={`Step ${clamped + 1} of ${steps.length}`}
-      >
-        {steps.map((s, i) => (
-          <span
-            key={s.key}
-            className={`size-1.5 rounded-full transition-colors duration-300 ${
-              i <= clamped ? "bg-jade/80" : "bg-line"
-            }`}
-          />
-        ))}
-      </div>
-
-      <div key={current.key} className="mt-10 w-full animate-fade-up">
-        <h1 className="font-serif text-3xl leading-snug text-ink">
-          {current.title}
-        </h1>
-        {current.description && (
-          <p className="mx-auto mt-4 max-w-md text-ink-soft">
-            {current.description}
-          </p>
-        )}
-        <div className="mx-auto mt-8 w-full max-w-md text-left">
-          {current.body}
+      <div className="mt-6 flex flex-col items-center gap-2">
+        <div className="flex items-center gap-2" aria-hidden="true">
+          {steps.map((s, i) => (
+            <span
+              key={s.key}
+              className={`size-1.5 rounded-full transition-colors duration-300 ${
+                i <= clamped ? "bg-jade/80" : "bg-line"
+              }`}
+            />
+          ))}
         </div>
+        <p className="font-sans text-[11px] tracking-widest text-stone">
+          {clamped + 1} of {steps.length}
+        </p>
       </div>
 
-      <div className="mt-10 flex flex-col items-center gap-4">
-        <Button onClick={advance} className="px-10 py-3">
-          {isLast ? completeLabel : "Continue"}
-        </Button>
-        {clamped > 0 ? (
-          <Button variant="quiet" onClick={() => onStepChange(clamped - 1)}>
-            Back
+      {/* A form, so Enter carries the ceremony forward from any answer.
+          Textareas keep Enter for line breaks, as they should. */}
+      <form
+        className="contents"
+        onSubmit={(e) => {
+          e.preventDefault();
+          advance();
+        }}
+      >
+        <div key={current.key} className="mt-10 w-full animate-fade-up">
+          <h1 className="font-serif text-4xl leading-snug text-ink">
+            {current.title}
+          </h1>
+          {current.description && (
+            <p className="mx-auto mt-4 max-w-md text-ink-soft">
+              {current.description}
+            </p>
+          )}
+          <div className="mx-auto mt-8 w-full max-w-md text-left">
+            {current.body}
+          </div>
+        </div>
+
+        <div className="mt-10 flex flex-col items-center gap-4">
+          <Button type="submit" className="px-10 py-3">
+            {isLast ? completeLabel : "Continue"}
           </Button>
-        ) : onBackFromFirst ? (
-          <Button variant="quiet" onClick={onBackFromFirst}>
-            {backFromFirstLabel}
-          </Button>
-        ) : null}
-      </div>
+          {clamped > 0 ? (
+            <Button variant="quiet" onClick={() => onStepChange(clamped - 1)}>
+              Back
+            </Button>
+          ) : onBackFromFirst ? (
+            <Button variant="quiet" onClick={onBackFromFirst}>
+              {backFromFirstLabel}
+            </Button>
+          ) : null}
+        </div>
+      </form>
 
       {footer && <div className="mt-12">{footer}</div>}
     </main>

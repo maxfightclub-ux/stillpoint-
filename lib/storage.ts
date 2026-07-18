@@ -38,6 +38,7 @@ export const STORAGE_KEYS = {
   continuity: "stillpoint.continuity",
   active: "stillpoint.active",
   soundtrack: "stillpoint.soundtrack",
+  voice: "stillpoint.voice",
   setupDraft: "stillpoint.setupDraft",
   closureDraft: "stillpoint.closureDraft",
 } as const;
@@ -378,6 +379,7 @@ function isActiveSession(v: unknown): v is ActiveSessionState {
     (v.earlyExitReason === null ||
       isOneOf(v.earlyExitReason, EARLY_EXIT_REASONS)) &&
     (v.microCommitment === null || isString(v.microCommitment)) &&
+    (v.swiftReturn === undefined || typeof v.swiftReturn === "boolean") &&
     (v.recoveryExtensions === undefined ||
       (Array.isArray(v.recoveryExtensions) &&
         v.recoveryExtensions.every(isString))) &&
@@ -440,6 +442,7 @@ function isSetupDraft(v: unknown): v is SetupDraft {
     isRecord(v) &&
     isString(v.projectId) &&
     v.projectId.trim() !== "" &&
+    (v.swift === undefined || typeof v.swift === "boolean") &&
     isStepIndex(v.step) &&
     isString(v.projectName) &&
     (v.projectType === null || isOneOf(v.projectType, PROJECT_TYPES)) &&
@@ -536,4 +539,21 @@ export function loadSoundtrackPrefs(): SoundtrackPrefs {
 
 export function saveSoundtrackPrefs(prefs: SoundtrackPrefs): void {
   writeEnvelope(STORAGE_KEYS.soundtrack, prefs);
+}
+
+/** The spoken-guide preference. Defaults off; the Voice toggle opts in. */
+export interface VoicePrefs {
+  enabled: boolean;
+}
+
+export function loadVoicePrefs(): VoicePrefs {
+  const data = readEnvelope(STORAGE_KEYS.voice);
+  if (isRecord(data) && typeof data.enabled === "boolean") {
+    return { enabled: data.enabled };
+  }
+  return { enabled: false };
+}
+
+export function saveVoicePrefs(prefs: VoicePrefs): void {
+  writeEnvelope(STORAGE_KEYS.voice, prefs);
 }

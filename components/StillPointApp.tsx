@@ -9,6 +9,7 @@ import { useState } from "react";
 import type { ProjectType, TransitionRole } from "@/types";
 import { useSessionMachine } from "@/hooks/useSessionMachine";
 import { createId } from "@/lib/id";
+import { nextInvitation } from "@/lib/heuristics";
 import { clearClosureDraft, clearSetupDraft } from "@/lib/storage";
 import HomeScreen from "@/components/home/HomeScreen";
 import SessionSetupForm from "@/components/session/SessionSetupForm";
@@ -25,6 +26,7 @@ import ProjectTransition from "@/components/transition/ProjectTransition";
 import ZenScene from "@/components/zen/ZenScene";
 import HomeButton from "@/components/ui/HomeButton";
 import SoundtrackToggle from "@/components/ui/SoundtrackToggle";
+import VoiceToggle from "@/components/ui/VoiceToggle";
 
 const ROLE_TO_TYPE: Partial<Record<TransitionRole, ProjectType>> = {
   Writer: "Writing",
@@ -52,20 +54,58 @@ export default function StillPointApp() {
   const lastCompleted =
     state.sessions.find((s) => s.id === state.lastCompletedId) ?? null;
 
+  // The distraction plan a project's last block used — carried into a
+  // Return Path setup so the short ceremony never re-asks for it. Carried
+  // answers stand in full view on the Review screen, never silently.
+  const carriedFrom = (projectId: string) => {
+    const latest = state.sessions
+      .filter((s) => s.setup.projectId === projectId)
+      .sort((a, b) => b.endedAt - a.endedAt)[0];
+    return latest
+      ? {
+          expectedDistractions: latest.setup.expectedDistractions,
+          countermeasure: latest.setup.countermeasure,
+          halfBell: latest.setup.halfBell,
+        }
+      : {};
+  };
+
+  // Derived on render, persisted nowhere: the most sacred work waiting
+  // beyond the parked slot (or the doorway back in when nothing is parked).
+  const invitation = nextInvitation(state.sessions, state.continuity);
+
   const home = (
     <HomeScreen
       continuity={state.continuity}
+      invitation={invitation}
       onBegin={() => dispatch({ type: "START_SETUP", prefill: null })}
       onResumeParked={() =>
         state.continuity &&
         dispatch({
           type: "START_SETUP",
+          swift: true,
           prefill: {
             projectId: state.continuity.projectId,
             projectName: state.continuity.projectName,
             projectType: state.continuity.projectType,
             priority: state.continuity.priority,
             nextPhysicalAction: state.continuity.nextPhysicalAction,
+            ...carriedFrom(state.continuity.projectId),
+          },
+        })
+      }
+      onAcceptInvitation={() =>
+        invitation &&
+        dispatch({
+          type: "START_SETUP",
+          swift: true,
+          prefill: {
+            projectId: invitation.projectId,
+            projectName: invitation.projectName,
+            projectType: invitation.projectType,
+            priority: invitation.priority,
+            nextPhysicalAction: invitation.nextPhysicalAction,
+            ...carriedFrom(invitation.projectId),
           },
         })
       }
@@ -93,7 +133,10 @@ export default function StillPointApp() {
         <SessionSetupForm
           prefill={state.setupPrefill}
           draft={state.setupDraft}
-          onSubmit={(setup) => dispatch({ type: "SUBMIT_SETUP", setup })}
+          swift={state.setupSwift}
+          onSubmit={(setup, swift) =>
+            dispatch({ type: "SUBMIT_SETUP", setup, swift })
+          }
           onCancel={() => dispatch({ type: "GO", to: "home" })}
         />
       );
@@ -114,6 +157,7 @@ export default function StillPointApp() {
         <PreparationRitual
           setup={state.active.setup}
           step={state.active.ritualStep}
+          swift={state.active.swiftReturn === true}
           sweep={state.active.sweep ?? []}
           onSweepChange={(items) => dispatch({ type: "SET_SWEEP", items })}
           onStepChange={(step) => dispatch({ type: "SET_RITUAL_STEP", step })}
@@ -201,6 +245,7 @@ export default function StillPointApp() {
           onDefineNextBlock={() =>
             dispatch({
               type: "START_SETUP",
+              swift: true,
               prefill: {
                 projectId: lastCompleted.setup.projectId,
                 projectName: lastCompleted.setup.projectName,
@@ -247,12 +292,16 @@ export default function StillPointApp() {
           onStartFromSession={(s) =>
             dispatch({
               type: "START_SETUP",
+              swift: true,
               prefill: {
                 projectId: s.setup.projectId,
                 projectName: s.setup.projectName,
                 projectType: s.setup.projectType,
                 priority: s.setup.priority,
                 nextPhysicalAction: s.nextPhysicalAction,
+                expectedDistractions: s.setup.expectedDistractions,
+                countermeasure: s.setup.countermeasure,
+                halfBell: s.setup.halfBell,
               },
             })
           }
@@ -273,6 +322,7 @@ export default function StillPointApp() {
           onResumeProject={(session) =>
             dispatch({
               type: "START_SETUP",
+              swift: true,
               prefill: {
                 projectId: session.setup.projectId,
                 projectName: session.setup.projectName,
@@ -282,6 +332,9 @@ export default function StillPointApp() {
                   state.continuity?.projectId === session.setup.projectId
                     ? state.continuity.nextPhysicalAction
                     : session.nextPhysicalAction,
+                expectedDistractions: session.setup.expectedDistractions,
+                countermeasure: session.setup.countermeasure,
+                halfBell: session.setup.halfBell,
               },
             })
           }
@@ -338,6 +391,7 @@ export default function StillPointApp() {
         }}
       />
       <SoundtrackToggle />
+      <VoiceToggle />
       {screen}
     </>
   );

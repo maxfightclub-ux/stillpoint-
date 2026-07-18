@@ -82,6 +82,13 @@ export interface AppState {
   setupDraft: SetupDraft | null;
   /** A mid-ceremony Closure recovered at boot; matched to its session by key. */
   closureDraft: ClosureDraft | null;
+  /**
+   * True when the next Session Setup should open on the Return Path — the
+   * short ceremony for work whose answers are already preserved. A hint only:
+   * the form itself decides (and records in its draft) whether the path is
+   * actually available.
+   */
+  setupSwift: boolean;
 }
 
 type Action =
@@ -95,8 +102,13 @@ type Action =
       now: number;
     }
   | { type: "GO"; to: SessionPhase }
-  | { type: "START_SETUP"; prefill: Partial<SessionSetup> | null }
-  | { type: "SUBMIT_SETUP"; setup: SessionSetup }
+  | {
+      type: "START_SETUP";
+      prefill: Partial<SessionSetup> | null;
+      /** Open on the Return Path (short ceremony for preserved work). */
+      swift?: boolean;
+    }
+  | { type: "SUBMIT_SETUP"; setup: SessionSetup; swift: boolean }
   | { type: "EDIT_SETUP" }
   | { type: "BEGIN_RITUAL" }
   | { type: "SET_RITUAL_STEP"; step: number }
@@ -160,6 +172,7 @@ const initialState: AppState = {
   lastCompletedId: null,
   setupDraft: null,
   closureDraft: null,
+  setupSwift: false,
 };
 
 /** Apply a phase change only if the transition map allows it. */
@@ -194,6 +207,8 @@ export function reducer(state: AppState, action: Action): AppState {
         continuity: reconcileContinuity(action.continuity, action.sessions),
         setupDraft: action.setupDraft,
         closureDraft: action.closureDraft,
+        // A restored ceremony reopens on the path it was walking.
+        setupSwift: action.setupDraft?.swift ?? false,
       };
       const active = action.active;
       if (!active) {
@@ -256,6 +271,7 @@ export function reducer(state: AppState, action: Action): AppState {
         setupPrefill: action.prefill,
         active: null,
         setupDraft: null,
+        setupSwift: action.swift ?? false,
       };
     }
 
@@ -277,6 +293,9 @@ export function reducer(state: AppState, action: Action): AppState {
         // Preserve anything already set down — editing the setup must not
         // silently empty the vessel.
         sweep: prior?.sweep ?? [],
+        // Once a block began as a return, its ritual stays short even if the
+        // setup is edited along the way — the block's nature doesn't change.
+        ...(action.swift || prior?.swiftReturn ? { swiftReturn: true } : {}),
         distractions: prior?.distractions ?? [],
         blockingEvents: prior?.blockingEvents ?? [],
       };
@@ -290,6 +309,8 @@ export function reducer(state: AppState, action: Action): AppState {
         ...next,
         active: { ...state.active, phase: "setup" },
         setupPrefill: state.active.setup,
+        // Editing is the full-control surface: every question is on the table.
+        setupSwift: false,
       };
     }
 

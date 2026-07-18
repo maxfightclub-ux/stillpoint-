@@ -1,8 +1,10 @@
 "use client";
 
+import { useState } from "react";
 import type { DeepWorkSession } from "@/types";
 import Button from "@/components/ui/Button";
 import Screen from "@/components/ui/Screen";
+import BlockSeal from "@/components/closure/BlockSeal";
 
 interface BlockCompleteProps {
   session: DeepWorkSession;
@@ -36,17 +38,25 @@ export default function BlockComplete({
   const captured = session.distractions.length;
   const obeyed = session.distractions.filter((d) => d.obeyed).length;
 
+  // The Seal comes first: one bell, one breath, then the record.
+  const [sealed, setSealed] = useState(false);
+  if (!sealed) {
+    return <BlockSeal session={session} onContinue={() => setSealed(true)} />;
+  }
+
   return (
     <Screen>
       <p className="font-sans text-xs uppercase tracking-[0.35em] text-stone">
         Block Complete
       </p>
-      <h1 className="mt-3 font-serif text-2xl text-ink">Block Complete</h1>
+      <h1 className="mt-3 font-serif text-3xl text-ink">
+        The record of this block.
+      </h1>
       <p className="mt-2 text-ink-soft">
         You protected attention and produced evidence.
       </p>
 
-      <dl className="mt-8 rounded-md border border-line bg-paper px-6 py-2">
+      <dl className="relative mt-8 overflow-hidden rounded-md border border-line bg-paper px-6 py-2 before:absolute before:inset-x-0 before:top-0 before:h-px before:bg-gradient-to-r before:from-transparent before:via-bronze/70 before:to-transparent">
         <Row term="Project">{session.setup.projectName}</Row>
         <Row term="Planned minutes">{session.setup.plannedMinutes}</Row>
         <Row term="Actual minutes">{session.actualMinutes}</Row>

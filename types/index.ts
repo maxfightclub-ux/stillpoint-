@@ -279,6 +279,12 @@ export interface ActiveSessionState {
    * pre-existing in-flight sessions stay valid.
    */
   sweep?: string[];
+  /**
+   * True when this block began on the Return Path — resuming preserved work
+   * through the short ceremony. The Preparation Ritual then holds only its
+   * essential steps. Optional so pre-existing in-flight sessions stay valid.
+   */
+  swiftReturn?: boolean;
   distractions: DistractionLog[];
   blockingEvents: BlockingEvent[];
 }
@@ -303,6 +309,12 @@ export type DraftRating = number | "not-measured" | null;
 export interface SetupDraft {
   /** Stable across refresh so a resumed project cannot lose its identity. */
   projectId: string;
+  /**
+   * True while the ceremony is on the Return Path (the short form). Kept in
+   * the draft so a refresh restores the same path. Optional so drafts written
+   * before the Return Path existed stay valid.
+   */
+  swift?: boolean;
   step: number;
   projectName: string;
   projectType: ProjectType | null;

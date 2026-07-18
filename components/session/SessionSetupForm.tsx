@@ -9,6 +9,13 @@
  * Every answer (and the current step) is persisted as a draft, so a refresh
  * mid-ceremony returns the user to the same question with the same words.
  * The draft is cleared on submission or an explicit cancel.
+ *
+ * Returning to preserved work takes the Return Path: only the questions that
+ * must be answered fresh each block (the intended evidence, the duration,
+ * the readiness measurements). Identity, priority, the first movement, and
+ * the distraction plan carry forward from the preserved work and stand in
+ * full view on the Review screen — carried, never silent. The full ceremony
+ * remains one quiet step away.
  */
 
 import { useEffect, useState } from "react";
@@ -37,6 +44,7 @@ import {
 import { clearSetupDraft, saveSetupDraft } from "@/lib/storage";
 import { createId } from "@/lib/id";
 import StepFlow, { type FlowStep } from "@/components/ui/StepFlow";
+import Button from "@/components/ui/Button";
 import { TextAreaField, TextField } from "@/components/ui/Field";
 import {
   CheckboxCardGroup,
@@ -49,7 +57,9 @@ interface SessionSetupFormProps {
   prefill: Partial<SessionSetup> | null;
   /** A mid-ceremony draft recovered at boot; wins over prefill when present. */
   draft: SetupDraft | null;
-  onSubmit: (setup: SessionSetup) => void;
+  /** Open on the Return Path when the prefill carries preserved work. */
+  swift?: boolean;
+  onSubmit: (setup: SessionSetup, swift: boolean) => void;
   onCancel: () => void;
 }
 
@@ -67,6 +77,7 @@ function ratingFromPrefill(value: number | null | undefined): DraftRating {
 export default function SessionSetupForm({
   prefill,
   draft,
+  swift = false,
   onSubmit,
   onCancel,
 }: SessionSetupFormProps) {
@@ -135,10 +146,24 @@ export default function SessionSetupForm({
   const [energyError, setEnergyError] = useState<string | null>(null);
   const [clarityError, setClarityError] = useState<string | null>(null);
 
+  // The Return Path is only walkable while every carried answer is present;
+  // if anything essential is missing the full ceremony asks for it.
+  const swiftAvailable =
+    projectName.trim() !== "" &&
+    projectType !== null &&
+    priority !== null &&
+    nextPhysicalAction.trim() !== "" &&
+    expectedDistractions.length > 0;
+  const [swiftMode, setSwiftMode] = useState(() =>
+    draft ? draft.swift === true : swift,
+  );
+  const effectiveSwift = swiftMode && swiftAvailable;
+
   // Persist the ceremony as it progresses, so a refresh loses nothing.
   useEffect(() => {
     saveSetupDraft({
       projectId,
+      swift: effectiveSwift,
       step,
       projectName,
       projectType,
@@ -155,6 +180,7 @@ export default function SessionSetupForm({
     });
   }, [
     projectId,
+    effectiveSwift,
     step,
     projectName,
     projectType,
@@ -177,7 +203,7 @@ export default function SessionSetupForm({
   const bellEligible =
     durationChoice !== null && halfBellEligible(plannedMinutes());
 
-  const steps: FlowStep[] = [
+  const allSteps: FlowStep[] = [
     {
       key: "name",
       title: "What is the work called?",
@@ -552,9 +578,50 @@ export default function SessionSetupForm({
     },
   ];
 
+  // The Return Path: the questions that must be fresh each block, with the
+  // preserved work standing quietly at the head of the first one.
+  const byKey = new Map(allSteps.map((s) => [s.key, s]));
+  const doneStep = byKey.get("done")!;
+  const steps: FlowStep[] = effectiveSwift
+    ? [
+        {
+          ...doneStep,
+          description: "Fresh for this block — evidence, not activity.",
+          body: (
+            <>
+              <div className="mb-6 rounded-md border border-line bg-paper/80 px-4 py-3">
+                <p className="font-sans text-xs uppercase tracking-widest text-stone">
+                  The Return · {projectName}
+                </p>
+                <p className="mt-1.5 text-sm text-ink-soft">
+                  First movement preserved:{" "}
+                  <span className="text-ink">{nextPhysicalAction}</span>
+                </p>
+              </div>
+              {doneStep.body}
+              <div className="mt-6 text-center">
+                <Button
+                  variant="quiet"
+                  onClick={() => {
+                    setSwiftMode(false);
+                    setStep(0);
+                  }}
+                >
+                  Hold the full ceremony instead
+                </Button>
+              </div>
+            </>
+          ),
+        },
+        byKey.get("duration")!,
+        byKey.get("energy")!,
+        byKey.get("clarity")!,
+      ]
+    : allSteps;
+
   return (
     <StepFlow
-      kicker="Session Setup"
+      kicker={effectiveSwift ? "The Return" : "Session Setup"}
       steps={steps}
       step={step}
       onStepChange={setStep}
@@ -576,7 +643,7 @@ export default function SessionSetupForm({
           clarityBefore:
             clarityBefore === "not-measured" ? null : (clarityBefore as number),
           halfBell: bellEligible ? halfBell : false,
-        });
+        }, effectiveSwift);
       }}
       onBackFromFirst={() => {
         // An explicit cancel discards the draft with the ceremony.

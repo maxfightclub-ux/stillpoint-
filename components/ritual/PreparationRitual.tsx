@@ -4,6 +4,11 @@
  * The Preparation Ritual: nine steps, one at a time, ending at the chamber
  * door. The current step lives in the session machine so a refresh returns
  * the user to the same step.
+ *
+ * A block begun on the Return Path holds the abbreviated ritual instead —
+ * only the steps that do psychological work every single time (silence,
+ * the vessel, the breath, the first action). Housekeeping steps whose
+ * instruction the returning mind already carries are left at the door.
  */
 
 import type { SessionSetup } from "@/types";
@@ -14,12 +19,16 @@ import BreathingGuide from "@/components/ritual/BreathingGuide";
 import Enso from "@/components/zen/Enso";
 import Mantra from "@/components/zen/Mantra";
 import { ensureBellReady, playBell } from "@/lib/bell";
+import { stopVoice } from "@/lib/voice";
+import { useSpokenQuestion } from "@/hooks/useVoiceGuide";
 import { randomMantra } from "@/lib/mantras";
 import { formatMinutesText } from "@/lib/time";
 
 interface PreparationRitualProps {
   setup: SessionSetup;
   step: number;
+  /** True for a Return Path block — hold the abbreviated ritual. */
+  swift?: boolean;
   /** Thoughts set down in the vessel step, persisted with the session. */
   sweep: string[];
   onSweepChange: (items: string[]) => void;
@@ -37,7 +46,35 @@ interface RitualStep {
   vessel?: boolean;
 }
 
-function buildSteps(setup: SessionSetup): RitualStep[] {
+function buildSteps(setup: SessionSetup, swift: boolean): RitualStep[] {
+  if (swift) {
+    // The Return: the mind knows this work. Silence, set down, breathe, move.
+    return [
+      {
+        title: "Silence the world",
+        body: "Turn off notifications. Close email. Close unrelated tabs.",
+      },
+      {
+        title: "Empty the vessel",
+        body: "What is circling the mind? Set each thing down, one per line. It will wait outside the chamber.",
+        vessel: true,
+      },
+      {
+        title: "Breathe",
+        body: "Five slow cycles. In for four, out for six.",
+        breathing: true,
+      },
+      {
+        title: "Confirm the next physical action",
+        body: (
+          <>
+            When the timer begins, I will immediately:{" "}
+            <em className="text-ink">{setup.nextPhysicalAction}</em>
+          </>
+        ),
+      },
+    ];
+  }
   return [
     {
       title: "Clear the surface",
@@ -99,16 +136,20 @@ function buildSteps(setup: SessionSetup): RitualStep[] {
 export default function PreparationRitual({
   setup,
   step,
+  swift = false,
   sweep,
   onSweepChange,
   onStepChange,
   onBackToReview,
   onEnterChamber,
 }: PreparationRitualProps) {
-  const steps = buildSteps(setup);
+  const steps = buildSteps(setup, swift);
   const clamped = Math.min(Math.max(step, 0), steps.length - 1);
   const current = steps[clamped];
   const isLast = clamped === steps.length - 1;
+
+  // The guide speaks each ritual step's instruction as it appears.
+  useSpokenQuestion(current.title);
 
   // Local text for the vessel; the machine stores the parsed lines.
   const [vesselText, setVesselText] = useState(sweep.join("\n"));
@@ -133,6 +174,7 @@ export default function PreparationRitual({
 
   const beginThreshold = () => {
     ensureBellReady(); // unlock audio during the click
+    stopVoice(); // the guide falls silent at the chamber door
     setThresholdQuote(randomMantra());
     timeouts.current.push(window.setTimeout(enterNow, 5200));
   };
@@ -163,23 +205,24 @@ export default function PreparationRitual({
           Preparation Ritual
         </p>
 
-        <div
-          className="mt-6 flex items-center gap-2"
-          role="img"
-          aria-label={`Step ${clamped + 1} of ${steps.length}`}
-        >
-          {steps.map((s, i) => (
-            <span
-              key={s.title}
-              className={`size-1.5 rounded-full transition-colors duration-300 ${
-                i <= clamped ? "bg-jade/80" : "bg-line"
-              }`}
-            />
-          ))}
+        <div className="mt-6 flex flex-col items-center gap-2">
+          <div className="flex items-center gap-2" aria-hidden="true">
+            {steps.map((s, i) => (
+              <span
+                key={s.title}
+                className={`size-1.5 rounded-full transition-colors duration-300 ${
+                  i <= clamped ? "bg-jade/80" : "bg-line"
+                }`}
+              />
+            ))}
+          </div>
+          <p className="font-sans text-[11px] tracking-widest text-stone">
+            {clamped + 1} of {steps.length}
+          </p>
         </div>
 
         <div key={clamped} className="animate-fade-up">
-          <h1 className="mt-10 font-serif text-3xl text-ink">
+          <h1 className="mt-10 font-serif text-4xl text-ink">
             {current.title}
           </h1>
 
@@ -209,7 +252,7 @@ export default function PreparationRitual({
                         .filter((line) => line !== ""),
                     );
                   }}
-                  placeholder={"Reply to the landlord\nBook the dentist\nThe argument from this morning"}
+                  placeholder={"The unsent reply\nTomorrow's errand\nThe conversation still replaying"}
                   className="w-full resize-y rounded-md border border-line bg-paper px-3 py-2 text-base text-ink placeholder:text-stone"
                 />
                 <p className="mt-2 text-center font-sans text-xs text-stone">

@@ -197,6 +197,69 @@ export function summarizeProjects(
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* The invitation — which work asks for attention next                  */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Internal ordering of the user's own declared priorities. Never displayed
+ * and never aggregated — it exists only so "more sacred" is well-defined.
+ * House rule: types and thresholds, never scores or rates.
+ */
+const PRIORITY_ORDER: Record<PriorityLevel, number> = {
+  "Sacred Priority": 2,
+  Important: 1,
+  Maintenance: 0,
+};
+
+/** A project whose preserved next action quietly waits to be taken up. */
+export interface WaitingWork {
+  projectId: string;
+  projectName: string;
+  projectType: ProjectType;
+  priority: PriorityLevel;
+  /** The next physical action preserved by that project's latest closure. */
+  nextPhysicalAction: string;
+}
+
+/**
+ * Answer Home's question — "what deserves your full attention now?" — from
+ * the user's own declarations, without ranking screens or scores:
+ *
+ *  - With a parked project: return other work ONLY when it is strictly more
+ *    sacred than what is parked (the parked slot stays the primary
+ *    invitation; this is a fact quietly noted beneath it, not a nag).
+ *  - With nothing parked: return the most sacred waiting project, ties going
+ *    to the most recently touched, so Home can offer a doorway back into the
+ *    work instead of a blank beginning.
+ *
+ * Pure and derived on render; nothing new is persisted.
+ */
+export function nextInvitation(
+  sessions: DeepWorkSession[],
+  continuity: { projectId: string; priority: PriorityLevel } | null,
+): WaitingWork | null {
+  const floor = continuity ? PRIORITY_ORDER[continuity.priority] : -1;
+  let best: ProjectSummary | null = null;
+  // summarizeProjects returns most-recently-touched first, so the first
+  // summary seen at the winning priority is already the tie-break winner.
+  for (const project of summarizeProjects(sessions)) {
+    if (continuity && project.projectId === continuity.projectId) continue;
+    if (PRIORITY_ORDER[project.priority] <= floor) continue;
+    if (!best || PRIORITY_ORDER[project.priority] > PRIORITY_ORDER[best.priority]) {
+      best = project;
+    }
+  }
+  if (!best) return null;
+  return {
+    projectId: best.projectId,
+    projectName: best.projectName,
+    projectType: best.projectType,
+    priority: best.priority,
+    nextPhysicalAction: best.sessions[0].nextPhysicalAction,
+  };
+}
+
 export function summarizeDay(
   allSessions: DeepWorkSession[],
   dayTimestamp: number,

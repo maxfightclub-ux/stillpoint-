@@ -2,8 +2,10 @@
 
 import Image from "next/image";
 import type { StoredProjectContinuity } from "@/types";
+import type { WaitingWork } from "@/lib/heuristics";
 import { formatAppointedTime } from "@/lib/time";
 import { useNow } from "@/hooks/useNow";
+import { useSpokenQuestion } from "@/hooks/useVoiceGuide";
 import Button from "@/components/ui/Button";
 import Screen from "@/components/ui/Screen";
 import Mantra from "@/components/zen/Mantra";
@@ -15,8 +17,16 @@ const FEATHER =
 
 interface HomeScreenProps {
   continuity: StoredProjectContinuity | null;
+  /**
+   * Derived, never persisted: with a parked project, work strictly more
+   * sacred than it (or null); with nothing parked, the most sacred work
+   * whose preserved next action waits in the record.
+   */
+  invitation: WaitingWork | null;
   onBegin: () => void;
   onResumeParked: () => void;
+  /** Take up the invitation's work on the Return Path. */
+  onAcceptInvitation: () => void;
   /** Open the parked project's scroll — its chronological memory. */
   onViewScroll: () => void;
   onReviewHistory: () => void;
@@ -26,14 +36,19 @@ interface HomeScreenProps {
 
 export default function HomeScreen({
   continuity,
+  invitation,
   onBegin,
   onResumeParked,
+  onAcceptInvitation,
   onViewScroll,
   onReviewHistory,
   onReviewProjects,
   onCloseDay,
 }: HomeScreenProps) {
   const now = useNow();
+
+  // The guide opens with the day's one question.
+  useSpokenQuestion("What deserves your full attention now?");
 
   return (
     <Screen width="max-w-xl">
@@ -49,10 +64,10 @@ export default function HomeScreen({
           height={600}
           priority
           unoptimized
-          // With a parked project waiting, the artwork yields the fold to
-          // continuity; without one it holds its full contemplative size.
+          // With preserved work waiting, the artwork yields the fold to
+          // continuity; without any it holds its full contemplative size.
           className={`mt-6 h-auto w-full select-none ${
-            continuity ? "max-w-[150px]" : "max-w-[280px]"
+            continuity || invitation ? "max-w-[150px]" : "max-w-[280px]"
           }`}
           style={{ WebkitMaskImage: FEATHER, maskImage: FEATHER }}
         />
@@ -62,8 +77,8 @@ export default function HomeScreen({
         </p>
 
         <h1
-          className={`max-w-md font-serif text-3xl leading-snug text-ink sm:text-4xl ${
-            continuity ? "mt-6" : "mt-8"
+          className={`max-w-md font-serif text-4xl leading-snug text-ink sm:text-5xl ${
+            continuity || invitation ? "mt-6" : "mt-8"
           }`}
         >
           What deserves your full attention now?
@@ -101,6 +116,22 @@ export default function HomeScreen({
               )}
             </div>
 
+            {invitation && (
+              // A quiet fact, not a nag: strictly more sacred work also
+              // waits. The parked project keeps the primary place.
+              <p className="mt-4 max-w-md font-sans text-sm text-ink-soft">
+                {invitation.priority} also waits —{" "}
+                <span className="text-ink">{invitation.projectName}</span>.{" "}
+                <button
+                  type="button"
+                  onClick={onAcceptInvitation}
+                  className="text-jade underline-offset-4 hover:underline"
+                >
+                  Turn to it instead
+                </button>
+              </p>
+            )}
+
             <div className="mt-6 flex flex-col items-center gap-3">
               <Button onClick={onResumeParked} className="px-8 py-3">
                 Resume Parked Project
@@ -110,6 +141,32 @@ export default function HomeScreen({
               </Button>
               <Button variant="quiet" onClick={onViewScroll}>
                 View Project Scroll
+              </Button>
+            </div>
+          </>
+        ) : invitation ? (
+          // Nothing is parked, but the record holds preserved work. Answer
+          // the day's question with the most sacred of it — a doorway back
+          // in, instead of a blank beginning.
+          <>
+            <div className="mt-6 w-full max-w-md rounded-md border border-line bg-paper/80 px-5 py-4 text-left">
+              <p className="font-sans text-xs uppercase tracking-widest text-stone">
+                Work that waits · {invitation.priority}
+              </p>
+              <p className="mt-2 text-sm text-ink">
+                <span className="text-ink-soft">
+                  {invitation.projectName} —{" "}
+                </span>
+                {invitation.nextPhysicalAction}
+              </p>
+            </div>
+
+            <div className="mt-6 flex flex-col items-center gap-3">
+              <Button onClick={onAcceptInvitation} className="px-8 py-3">
+                Return to the Work
+              </Button>
+              <Button variant="secondary" onClick={onBegin}>
+                Enter a Work Chamber
               </Button>
             </div>
           </>
@@ -126,7 +183,7 @@ export default function HomeScreen({
             Review Past Sessions
           </Button>
           <Button variant="quiet" onClick={onReviewProjects}>
-            Review Projects
+            Project Scrolls
           </Button>
           <Button variant="quiet" onClick={onCloseDay}>
             Close the Day

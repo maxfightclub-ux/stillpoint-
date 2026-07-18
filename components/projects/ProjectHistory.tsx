@@ -31,6 +31,8 @@ import {
 } from "@/lib/time";
 import { useNow } from "@/hooks/useNow";
 import Button from "@/components/ui/Button";
+import Enso from "@/components/zen/Enso";
+import InkStroke from "@/components/zen/InkStroke";
 import Modal from "@/components/ui/Modal";
 import Screen from "@/components/ui/Screen";
 import { TextField } from "@/components/ui/Field";
@@ -142,7 +144,7 @@ function Encounter({
         className="absolute bottom-[-1rem] left-[0.29rem] top-7 w-px bg-line last:hidden"
       />
       <details
-        className="group rounded-md border border-line bg-paper/80"
+        className="group rounded-md border border-line bg-gradient-to-b from-paper/90 to-paper/60 shadow-sm shadow-black/20"
         open={index === 0 ? true : undefined}
       >
         <summary className="cursor-pointer list-none px-5 py-4 marker:hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bronze">
@@ -249,11 +251,19 @@ function ProjectDetail({
         ← All project scrolls
       </Button>
 
-      <header className="mt-4 rounded-md border border-line bg-paper/85 px-5 py-6 sm:px-7">
-        <p className="font-sans text-xs uppercase tracking-[0.3em] text-stone">
+      <header className="relative mt-4 overflow-hidden rounded-md border border-line bg-paper/85 px-5 py-6 sm:px-7">
+        <span
+          aria-hidden="true"
+          className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-bronze/70 to-transparent"
+        />
+        <Enso
+          still
+          className="pointer-events-none absolute -right-8 -top-8 h-44 w-44 text-jade opacity-[0.05]"
+        />
+        <p className="font-sans text-xs uppercase tracking-[0.3em] text-bronze/80">
           Project Scroll
         </p>
-        <h1 className="mt-2 font-serif text-3xl text-ink">
+        <h1 className="mt-2 font-serif text-4xl text-ink">
           {project.projectName}
         </h1>
 
@@ -293,9 +303,10 @@ function ProjectDetail({
             <p className="font-sans text-xs uppercase tracking-[0.3em] text-stone">
               Newest first
             </p>
-            <h2 id="encounters-heading" className="mt-1 font-serif text-2xl text-ink">
+            <h2 id="encounters-heading" className="mt-1 font-serif text-3xl text-ink">
               Encounters
             </h2>
+            <InkStroke className="mt-3 h-2 w-36 text-stone/50" />
           </div>
         </div>
         <ol className="mt-5 flex flex-col gap-4">
@@ -425,7 +436,7 @@ export default function ProjectHistory({
           <p className="font-sans text-xs uppercase tracking-[0.35em] text-stone">
             Project Scrolls
           </p>
-          <h1 className="mt-3 font-serif text-2xl text-ink">
+          <h1 className="mt-3 font-serif text-3xl text-ink">
             The thread each project leaves behind.
           </h1>
 
@@ -448,20 +459,28 @@ export default function ProjectHistory({
                     <button
                       type="button"
                       onClick={() => setDetailId(project.projectId)}
-                      className="w-full rounded-md border border-line bg-paper px-5 py-4 text-left transition-colors duration-150 hover:border-stone focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bronze"
+                      className="group flex w-full items-center gap-4 rounded-md border border-line bg-gradient-to-b from-paper to-parchment px-5 py-4 text-left transition-all duration-200 hover:border-stone hover:shadow-lg hover:shadow-black/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bronze"
                     >
-                      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                        <span className="font-serif text-lg text-ink">
-                          {project.projectName}
+                      <span className="min-w-0 flex-1">
+                        <span className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                          <span className="font-serif text-lg text-ink">
+                            {project.projectName}
+                          </span>
+                          <span className="font-sans text-xs text-stone">
+                            {formatDate(project.lastWorkedAt)}
+                          </span>
                         </span>
-                        <span className="font-sans text-xs text-stone">
-                          {formatDate(project.lastWorkedAt)}
+                        <span className="mt-2 block text-sm text-ink-soft">
+                          <span className="text-stone">Next · </span>
+                          {nextAction}
                         </span>
-                      </div>
-                      <p className="mt-2 text-sm text-ink-soft">
-                        <span className="text-stone">Next · </span>
-                        {nextAction}
-                      </p>
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className="shrink-0 font-serif text-xl text-stone transition-colors duration-150 group-hover:text-jade"
+                      >
+                        ›
+                      </span>
                     </button>
                   </li>
                 );

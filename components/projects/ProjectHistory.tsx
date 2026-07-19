@@ -41,13 +41,14 @@ import { RadioCardGroup } from "@/components/ui/RadioGroup";
 interface ProjectHistoryProps {
   sessions: DeepWorkSession[];
   continuity: StoredProjectContinuity | null;
+  persistenceError?: string | null;
   /** Open directly on this project's scroll instead of the list. */
   initialProjectId?: string | null;
   onBack: () => void;
   onViewSessions: () => void;
   onResumeProject: (session: DeepWorkSession) => void;
   onEditProject: (projectId: string, edits: ProjectEdits) => void;
-  onDeleteProject: (projectId: string) => void;
+  onDeleteProject: (projectId: string) => boolean;
   onSetLoopResolved: (
     sessionId: string,
     loopId: string,
@@ -402,6 +403,7 @@ function EditProjectModal({
 export default function ProjectHistory({
   sessions,
   continuity,
+  persistenceError = null,
   initialProjectId = null,
   onBack,
   onViewSessions,
@@ -519,13 +521,19 @@ export default function ProjectHistory({
           onClose={() => setConfirmDelete(false)}
         >
           <div className="flex flex-col gap-2">
+            {persistenceError && (
+              <p className="mb-2 text-sm leading-relaxed text-clay" role="status">
+                {persistenceError}
+              </p>
+            )}
             <Button
               variant="danger"
               className="border-clay/60"
               onClick={() => {
-                onDeleteProject(detail.projectId);
-                setConfirmDelete(false);
-                setDetailId(null);
+                if (onDeleteProject(detail.projectId)) {
+                  setConfirmDelete(false);
+                  setDetailId(null);
+                }
               }}
             >
               Delete the project

@@ -327,7 +327,7 @@ describe("historical next actions stay immutable", () => {
         blockingEvents: [],
       },
     });
-    const next = reducer(state, {
+    const pending = reducer(state, {
       type: "SUBMIT_CLOSURE",
       closure: {
         outputProduced: "Edited chapter two",
@@ -342,6 +342,12 @@ describe("historical next actions stay immutable", () => {
         storedWhere: "",
       },
       now: 9_000_000,
+    });
+    const sealed = pending.pendingClosure!;
+    const next = reducer(pending, {
+      type: "CLOSURE_COMMIT_SUCCEEDED",
+      sessionId: sealed.session.id,
+      sessions: [...state.sessions, sealed.session],
     });
     expect(next.sessions).toHaveLength(2);
     expect(next.continuity?.nextPhysicalAction).toBe(

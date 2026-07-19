@@ -9,10 +9,11 @@ import { formatClock, formatDateTime } from "@/lib/time";
 
 interface SessionHistoryProps {
   sessions: DeepWorkSession[];
+  persistenceError?: string | null;
   onBack: () => void;
   onStartFromSession: (session: DeepWorkSession) => void;
-  onDeleteSession: (id: string) => void;
-  onClearAll: () => void;
+  onDeleteSession: (id: string) => boolean;
+  onClearAll: () => boolean;
   onViewProjects: () => void;
 }
 
@@ -166,6 +167,7 @@ function SessionDetail({
 
 export default function SessionHistory({
   sessions,
+  persistenceError = null,
   onBack,
   onStartFromSession,
   onDeleteSession,
@@ -278,13 +280,19 @@ export default function SessionHistory({
           onClose={() => setDeleteId(null)}
         >
           <div className="flex flex-col gap-2">
+            {persistenceError && (
+              <p className="mb-2 text-sm leading-relaxed text-clay" role="status">
+                {persistenceError}
+              </p>
+            )}
             <Button
               variant="danger"
               className="border-clay/60"
               onClick={() => {
-                onDeleteSession(pendingDelete.id);
-                setDeleteId(null);
-                setDetailId(null);
+                if (onDeleteSession(pendingDelete.id)) {
+                  setDeleteId(null);
+                  setDetailId(null);
+                }
               }}
             >
               Delete the session
@@ -305,12 +313,16 @@ export default function SessionHistory({
           onClose={() => setConfirmClear(false)}
         >
           <div className="flex flex-col gap-2">
+            {persistenceError && (
+              <p className="mb-2 text-sm leading-relaxed text-clay" role="status">
+                {persistenceError}
+              </p>
+            )}
             <Button
               variant="danger"
               className="border-clay/60"
               onClick={() => {
-                onClearAll();
-                setConfirmClear(false);
+                if (onClearAll()) setConfirmClear(false);
               }}
             >
               Yes — delete the entire history

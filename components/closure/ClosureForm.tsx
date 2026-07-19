@@ -8,7 +8,7 @@
  * Every answer (and the current step) is persisted as a draft keyed to this
  * block's chamber-entry timestamp, so a refresh mid-closure returns the user
  * to the same question — and a stale draft can never attach itself to a
- * later session. Submission clears the draft as the record is written.
+ * later session. The session machine clears it only after durable closure.
  */
 
 import { useEffect, useState } from "react";
@@ -20,7 +20,7 @@ import type {
 } from "@/types";
 import { COMPLETION_STATUSES } from "@/types";
 import type { ClosureInput } from "@/hooks/useSessionMachine";
-import { clearClosureDraft, saveClosureDraft } from "@/lib/storage";
+import { saveClosureDraft } from "@/lib/storage";
 import {
   validateNextPhysicalAction,
   validateRequiredText,
@@ -35,6 +35,8 @@ interface ClosureFormProps {
   /** A mid-ceremony draft recovered at boot; honored only for this block. */
   draft: ClosureDraft | null;
   onSubmit: (closure: ClosureInput) => void;
+  persistenceError?: string | null;
+  isSubmitting?: boolean;
 }
 
 interface FieldError {
@@ -46,6 +48,8 @@ export default function ClosureForm({
   active,
   draft,
   onSubmit,
+  persistenceError = null,
+  isSubmitting = false,
 }: ClosureFormProps) {
   const measuredMinutes = Math.max(
     1,
@@ -452,10 +456,9 @@ export default function ClosureForm({
       steps={steps}
       step={step}
       onStepChange={setStep}
-      completeLabel="Close This Block"
+      completeLabel={isSubmitting ? "Sealing…" : "Close This Block"}
+      completeDisabled={isSubmitting}
       onComplete={() => {
-        // The record is being written — the draft has served its purpose.
-        clearClosureDraft();
         onSubmit({
           outputProduced: outputProduced.trim(),
           decisionsMade: decisionsMade.trim(),
@@ -479,7 +482,20 @@ export default function ClosureForm({
           storedWhere: storedWhere.trim(),
         });
       }}
-      footer={<Mantra rotate className="mx-auto max-w-sm text-sm" />}
+      footer={
+        <div className="flex flex-col items-center gap-6">
+          {persistenceError && (
+            <p
+              className="max-w-md font-sans text-sm leading-relaxed text-clay"
+              role="status"
+              aria-live="polite"
+            >
+              {persistenceError}
+            </p>
+          )}
+          <Mantra rotate className="mx-auto max-w-sm text-sm" />
+        </div>
+      }
     />
   );
 }

@@ -1,11 +1,19 @@
 /**
  * Centralized localStorage access for StillPoint.
  *
- * Every value is wrapped in a versioned envelope `{ version, data }` so the
- * format can be migrated later. All reads validate structure and recover
- * gracefully from malformed data (returning a safe default rather than
- * throwing). All access is guarded for SSR — on the server every read
- * returns its default and every write is a no-op.
+ * Every value is wrapped in a versioned envelope `{ version, data }`. Reads
+ * distinguish absence, malformed bytes, supported data, and data written by
+ * a future StillPoint. Loading never writes: future bytes remain untouched,
+ * while malformed bytes must be quarantined before a later mutation may
+ * replace them.
+ *
+ * Concurrency model: the legacy `stillpoint.sessions` v4 array is a read-only
+ * base. New and edited sessions are independent, ID-addressed records, so two
+ * tabs never replace one another's arrays. Deletes write permanent per-ID
+ * tombstones, or one uniquely keyed batch tombstone for a multi-record action;
+ * either marker wins over both the legacy base and stale record writes. The
+ * single continuity slot is intentionally last-writer-wins.
+ * `storage` events refresh other open tabs from these durable records.
  */
 
 import type {
@@ -30,6 +38,7 @@ import {
   SOUNDSCAPES,
 } from "@/types";
 import { legacyProjectId, openLoopsFromText } from "@/lib/projects";
+import { createId } from "@/lib/id";
 
 export const STORAGE_VERSION = 4;
 
@@ -48,8 +57,56 @@ interface Envelope<T> {
   data: T;
 }
 
-function isBrowser(): boolean {
-  return typeof window !== "undefined" && !!window.localStorage;
+export type StorageReadStatus =
+  | "absent"
+  | "malformed"
+  | "valid"
+  | "unsupported-future"
+  | "unavailable";
+
+export interface StorageWriteFailure {
+  ok: false;
+  reason:
+    | "unavailable"
+    | "quota"
+    | "unsupported-future"
+    | "malformed"
+    | "deleted";
+}
+
+export type StorageWriteResult = { ok: true } | StorageWriteFailure;
+
+interface EnvelopeRead {
+  status: StorageReadStatus;
+  data?: unknown;
+  raw?: string;
+}
+
+export interface StorageRead<T> {
+  status: StorageReadStatus;
+  value: T;
+}
+
+export interface StorageSnapshot {
+  sessions: StorageRead<DeepWorkSession[]>;
+  continuity: StorageRead<StoredProjectContinuity | null>;
+  active: StorageRead<ActiveSessionState | null>;
+  setupDraft: StorageRead<SetupDraft | null>;
+  closureDraft: StorageRead<ClosureDraft | null>;
+}
+
+export const SESSION_RECORD_PREFIX = "stillpoint.session.";
+export const SESSION_TOMBSTONE_PREFIX = "stillpoint.sessionDeleted.";
+export const SESSION_TOMBSTONE_BATCH_PREFIX = "stillpoint.sessionDeletedBatch.";
+const RECOVERY_PREFIX = "stillpoint.recovery.";
+
+function browserStorage(): Storage | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -180,46 +237,134 @@ function migrateV3(key: string, data: unknown): unknown {
   return data;
 }
 
-function readEnvelope(key: string): unknown {
-  if (!isBrowser()) return undefined;
+function inspectEnvelope(key: string): EnvelopeRead {
+  const storage = browserStorage();
+  if (!storage) return { status: "unavailable" };
   try {
-    const raw = window.localStorage.getItem(key);
-    if (raw === null) return undefined;
+    const raw = storage.getItem(key);
+    if (raw === null) return { status: "absent" };
     const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null) return undefined;
+    if (typeof parsed !== "object" || parsed === null) {
+      return { status: "malformed", raw };
+    }
     const envelope = parsed as Envelope<unknown>;
-    if (envelope.version === STORAGE_VERSION) return envelope.data;
+    if (envelope.version === STORAGE_VERSION) {
+      return { status: "valid", data: envelope.data, raw };
+    }
     // Older versions migrate forward step by step.
     if (envelope.version === 1) {
-      return migrateV3(key, migrateV2(key, migrateV1(key, envelope.data)));
+      return {
+        status: "valid",
+        data: migrateV3(key, migrateV2(key, migrateV1(key, envelope.data))),
+        raw,
+      };
     }
     if (envelope.version === 2) {
-      return migrateV3(key, migrateV2(key, envelope.data));
+      return {
+        status: "valid",
+        data: migrateV3(key, migrateV2(key, envelope.data)),
+        raw,
+      };
     }
-    if (envelope.version === 3) return migrateV3(key, envelope.data);
-    // Unknown or future format — treat as absent rather than crash.
-    return undefined;
+    if (envelope.version === 3) {
+      return { status: "valid", data: migrateV3(key, envelope.data), raw };
+    }
+    if (
+      typeof envelope.version === "number" &&
+      Number.isFinite(envelope.version) &&
+      envelope.version > STORAGE_VERSION
+    ) {
+      return { status: "unsupported-future", raw };
+    }
+    return { status: "malformed", raw };
   } catch {
-    return undefined;
+    try {
+      const raw = storage.getItem(key);
+      return raw === null
+        ? { status: "absent" }
+        : { status: "malformed", raw };
+    } catch {
+      return { status: "unavailable" };
+    }
   }
 }
 
-function writeEnvelope(key: string, data: unknown): void {
-  if (!isBrowser()) return;
+function recoveryKey(key: string, raw: string): string {
+  let hash = 2166136261;
+  for (let index = 0; index < raw.length; index += 1) {
+    hash ^= raw.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `${RECOVERY_PREFIX}${encodeURIComponent(key)}.${(hash >>> 0).toString(16)}`;
+}
+
+function failedWrite(error: unknown): StorageWriteFailure {
+  if (
+    error instanceof DOMException &&
+    (error.name === "QuotaExceededError" || error.name === "NS_ERROR_DOM_QUOTA_REACHED")
+  ) {
+    return { ok: false, reason: "quota" };
+  }
+  return { ok: false, reason: "unavailable" };
+}
+
+/** Preserve malformed bytes before an explicit mutation replaces them. */
+function prepareMutation(key: string): StorageWriteResult {
+  const storage = browserStorage();
+  if (!storage) return { ok: false, reason: "unavailable" };
+  const current = inspectEnvelope(key);
+  if (current.status === "unsupported-future") {
+    return { ok: false, reason: "unsupported-future" };
+  }
+  if (current.status === "unavailable") {
+    return { ok: false, reason: "unavailable" };
+  }
+  const needsQuarantine =
+    current.status === "malformed" ||
+    (current.status === "valid" && !isStoredValueValid(key, current.data));
+  if (!needsQuarantine || current.raw === undefined) {
+    return { ok: true };
+  }
   try {
-    const envelope: Envelope<unknown> = { version: STORAGE_VERSION, data };
-    window.localStorage.setItem(key, JSON.stringify(envelope));
-  } catch {
-    // Quota exceeded or storage unavailable — the app keeps working in memory.
+    const keyForRecovery = recoveryKey(key, current.raw);
+    storage.setItem(keyForRecovery, current.raw);
+    if (storage.getItem(keyForRecovery) !== current.raw) {
+      return { ok: false, reason: "malformed" };
+    }
+    return { ok: true };
+  } catch (error) {
+    return failedWrite(error);
   }
 }
 
-function removeKey(key: string): void {
-  if (!isBrowser()) return;
+function writeEnvelope(key: string, data: unknown): StorageWriteResult {
+  const storage = browserStorage();
+  if (!storage) return { ok: false, reason: "unavailable" };
+  const prepared = prepareMutation(key);
+  if (!prepared.ok) return prepared;
   try {
-    window.localStorage.removeItem(key);
-  } catch {
-    // ignore
+    const raw = JSON.stringify({ version: STORAGE_VERSION, data } satisfies Envelope<unknown>);
+    storage.setItem(key, raw);
+    return storage.getItem(key) === raw
+      ? { ok: true }
+      : { ok: false, reason: "unavailable" };
+  } catch (error) {
+    return failedWrite(error);
+  }
+}
+
+function removeKey(key: string): StorageWriteResult {
+  const storage = browserStorage();
+  if (!storage) return { ok: false, reason: "unavailable" };
+  const prepared = prepareMutation(key);
+  if (!prepared.ok) return prepared;
+  try {
+    storage.removeItem(key);
+    return storage.getItem(key) === null
+      ? { ok: true }
+      : { ok: false, reason: "unavailable" };
+  } catch (error) {
+    return failedWrite(error);
   }
 }
 
@@ -359,9 +504,20 @@ function isContinuity(v: unknown): v is StoredProjectContinuity {
   );
 }
 
+function isSessionTombstoneBatch(v: unknown): v is { ids: string[] } {
+  return (
+    isRecord(v) &&
+    Array.isArray(v.ids) &&
+    v.ids.length > 0 &&
+    v.ids.every(isString)
+  );
+}
+
 function isActiveSession(v: unknown): v is ActiveSessionState {
   return (
     isRecord(v) &&
+    (v.sessionId === undefined ||
+      (isString(v.sessionId) && v.sessionId.trim() !== "")) &&
     isSetup(v.setup) &&
     isOneOf(v.phase, [
       "setup",
@@ -396,41 +552,261 @@ function isActiveSession(v: unknown): v is ActiveSessionState {
 /* Public API                                                          */
 /* ------------------------------------------------------------------ */
 
-export function loadSessions(): DeepWorkSession[] {
-  const data = readEnvelope(STORAGE_KEYS.sessions);
-  if (!Array.isArray(data)) return [];
-  // Keep every well-formed record; silently drop corrupted entries.
-  return data.filter(isSession);
+function sessionRecordKey(id: string): string {
+  return `${SESSION_RECORD_PREFIX}${encodeURIComponent(id)}`;
 }
 
-export function saveSessions(sessions: DeepWorkSession[]): void {
-  writeEnvelope(STORAGE_KEYS.sessions, sessions);
+function sessionTombstoneKey(id: string): string {
+  return `${SESSION_TOMBSTONE_PREFIX}${encodeURIComponent(id)}`;
+}
+
+function sessionTombstoneBatchKey(): string {
+  return `${SESSION_TOMBSTONE_BATCH_PREFIX}${encodeURIComponent(createId())}`;
+}
+
+function storageKeys(): string[] | null {
+  const storage = browserStorage();
+  if (!storage) return null;
+  try {
+    return Array.from({ length: storage.length }, (_, index) => storage.key(index)).filter(
+      (key): key is string => key !== null,
+    );
+  } catch {
+    return null;
+  }
+}
+
+function idFromStorageKey(key: string, prefix: string): string | null {
+  try {
+    return decodeURIComponent(key.slice(prefix.length));
+  } catch {
+    return null;
+  }
+}
+
+function readSessions(): StorageRead<DeepWorkSession[]> {
+  const base = inspectEnvelope(STORAGE_KEYS.sessions);
+  if (base.status === "unsupported-future" || base.status === "unavailable") {
+    return { status: base.status, value: [] };
+  }
+
+  let malformed = base.status === "malformed";
+  let unsupportedFuture = false;
+  const byId = new Map<string, DeepWorkSession>();
+  if (base.status === "valid") {
+    if (!Array.isArray(base.data)) {
+      malformed = true;
+    } else {
+      for (const session of base.data.filter(isSession)) byId.set(session.id, session);
+    }
+  }
+
+  const keys = storageKeys();
+  if (keys === null) return { status: "unavailable", value: [] };
+
+  const tombstoned = new Set<string>();
+  for (const key of keys) {
+    if (!key.startsWith(SESSION_TOMBSTONE_PREFIX)) continue;
+    const tombstone = inspectEnvelope(key);
+    if (tombstone.status === "unavailable") {
+      return { status: "unavailable", value: [] };
+    }
+    if (tombstone.status === "unsupported-future") unsupportedFuture = true;
+    if (
+      tombstone.status === "malformed" ||
+      (tombstone.status === "valid" &&
+        (!isRecord(tombstone.data) || tombstone.data.deleted !== true))
+    ) {
+      malformed = true;
+    }
+    const id = idFromStorageKey(key, SESSION_TOMBSTONE_PREFIX);
+    if (id !== null) tombstoned.add(id);
+  }
+
+  for (const key of keys) {
+    if (!key.startsWith(SESSION_TOMBSTONE_BATCH_PREFIX)) continue;
+    const tombstone = inspectEnvelope(key);
+    if (tombstone.status === "unavailable") {
+      return { status: "unavailable", value: [] };
+    }
+    if (tombstone.status === "unsupported-future") {
+      unsupportedFuture = true;
+      continue;
+    }
+    if (
+      tombstone.status === "malformed" ||
+      (tombstone.status === "valid" && !isSessionTombstoneBatch(tombstone.data))
+    ) {
+      malformed = true;
+      continue;
+    }
+    if (tombstone.status === "valid" && isSessionTombstoneBatch(tombstone.data)) {
+      for (const id of tombstone.data.ids) tombstoned.add(id);
+    }
+  }
+
+  let foundRecord = false;
+  for (const key of keys) {
+    if (!key.startsWith(SESSION_RECORD_PREFIX)) continue;
+    const record = inspectEnvelope(key);
+    if (record.status === "unavailable") {
+      return { status: "unavailable", value: [] };
+    }
+    if (record.status === "unsupported-future") {
+      unsupportedFuture = true;
+      continue;
+    }
+    if (record.status === "malformed") {
+      malformed = true;
+      continue;
+    }
+    if (record.status !== "valid") continue;
+    if (!isSession(record.data)) {
+      malformed = true;
+      continue;
+    }
+    foundRecord = true;
+    byId.set(record.data.id, record.data);
+  }
+  for (const id of tombstoned) byId.delete(id);
+
+  const status: StorageReadStatus = unsupportedFuture
+    ? "unsupported-future"
+    : malformed
+      ? "malformed"
+      : base.status === "valid" || foundRecord || tombstoned.size > 0
+        ? "valid"
+        : "absent";
+  return { status, value: Array.from(byId.values()) };
+}
+
+export function loadSessions(): DeepWorkSession[] {
+  return readSessions().value;
+}
+
+function readSessionTombstone(id: string): StorageRead<boolean> {
+  const storage = browserStorage();
+  if (!storage) return { status: "unavailable", value: false };
+  try {
+    // A per-ID marker is delete-wins even if its payload later proves corrupt.
+    if (storage.getItem(sessionTombstoneKey(id)) !== null) {
+      return { status: "valid", value: true };
+    }
+  } catch {
+    return { status: "unavailable", value: false };
+  }
+
+  const keys = storageKeys();
+  if (keys === null) return { status: "unavailable", value: false };
+  for (const key of keys) {
+    if (!key.startsWith(SESSION_TOMBSTONE_BATCH_PREFIX)) continue;
+    const tombstone = inspectEnvelope(key);
+    if (tombstone.status !== "valid") {
+      if (tombstone.status === "absent") continue;
+      return { status: tombstone.status, value: false };
+    }
+    if (!isSessionTombstoneBatch(tombstone.data)) {
+      return { status: "malformed", value: false };
+    }
+    if (tombstone.data.ids.includes(id)) {
+      return { status: "valid", value: true };
+    }
+  }
+  return { status: "valid", value: false };
+}
+
+function upsertSession(
+  session: DeepWorkSession,
+  deletedIsError: boolean,
+): StorageWriteResult {
+  const base = inspectEnvelope(STORAGE_KEYS.sessions);
+  if (base.status === "unsupported-future") {
+    return { ok: false, reason: "unsupported-future" };
+  }
+  if (base.status === "unavailable") {
+    return { ok: false, reason: "unavailable" };
+  }
+
+  const tombstone = readSessionTombstone(session.id);
+  if (tombstone.status === "unsupported-future") {
+    return { ok: false, reason: "unsupported-future" };
+  }
+  if (tombstone.status === "unavailable") {
+    return { ok: false, reason: "unavailable" };
+  }
+  if (tombstone.status === "malformed") {
+    return { ok: false, reason: "malformed" };
+  }
+  if (tombstone.value) {
+    return deletedIsError ? { ok: false, reason: "deleted" } : { ok: true };
+  }
+  return writeEnvelope(sessionRecordKey(session.id), session);
+}
+
+/** Upsert only. Absence from this array is never interpreted as deletion. */
+export function saveSessions(sessions: DeepWorkSession[]): StorageWriteResult {
+  const base = inspectEnvelope(STORAGE_KEYS.sessions);
+  if (base.status === "unsupported-future") {
+    return { ok: false, reason: "unsupported-future" };
+  }
+  if (base.status === "unavailable") {
+    return { ok: false, reason: "unavailable" };
+  }
+  for (const session of sessions) {
+    const result = upsertSession(session, false);
+    if (!result.ok) return result;
+  }
+  return { ok: true };
+}
+
+/** Delete-wins markers prevent stale tabs from resurrecting session IDs. */
+export function deleteSessions(ids: string[]): StorageWriteResult {
+  const base = inspectEnvelope(STORAGE_KEYS.sessions);
+  if (base.status === "unsupported-future") {
+    return { ok: false, reason: "unsupported-future" };
+  }
+  if (base.status === "unavailable") {
+    return { ok: false, reason: "unavailable" };
+  }
+  const uniqueIds = Array.from(new Set(ids));
+  if (uniqueIds.length === 0) return { ok: true };
+  if (uniqueIds.length === 1) {
+    return writeEnvelope(sessionTombstoneKey(uniqueIds[0]), { deleted: true });
+  }
+  // One envelope makes project/history deletion all-or-nothing under quota.
+  return writeEnvelope(sessionTombstoneBatchKey(), { ids: uniqueIds });
 }
 
 export function loadContinuity(): StoredProjectContinuity | null {
-  const data = readEnvelope(STORAGE_KEYS.continuity);
-  return isContinuity(data) ? data : null;
+  const result = inspectEnvelope(STORAGE_KEYS.continuity);
+  return result.status === "valid" && isContinuity(result.data)
+    ? result.data
+    : null;
 }
 
-export function saveContinuity(continuity: StoredProjectContinuity): void {
-  writeEnvelope(STORAGE_KEYS.continuity, continuity);
+export function saveContinuity(
+  continuity: StoredProjectContinuity,
+): StorageWriteResult {
+  return writeEnvelope(STORAGE_KEYS.continuity, continuity);
 }
 
-export function clearContinuity(): void {
-  removeKey(STORAGE_KEYS.continuity);
+export function clearContinuity(): StorageWriteResult {
+  return removeKey(STORAGE_KEYS.continuity);
 }
 
 export function loadActiveSession(): ActiveSessionState | null {
-  const data = readEnvelope(STORAGE_KEYS.active);
-  return isActiveSession(data) ? data : null;
+  const result = inspectEnvelope(STORAGE_KEYS.active);
+  return result.status === "valid" && isActiveSession(result.data)
+    ? result.data
+    : null;
 }
 
-export function saveActiveSession(active: ActiveSessionState): void {
-  writeEnvelope(STORAGE_KEYS.active, active);
+export function saveActiveSession(active: ActiveSessionState): StorageWriteResult {
+  return writeEnvelope(STORAGE_KEYS.active, active);
 }
 
-export function clearActiveSession(): void {
-  removeKey(STORAGE_KEYS.active);
+export function clearActiveSession(): StorageWriteResult {
+  return removeKey(STORAGE_KEYS.active);
 }
 
 /* ------------------------------------------------------------------ */
@@ -481,32 +857,184 @@ function isClosureDraft(v: unknown): v is ClosureDraft {
   );
 }
 
+/** Semantic validation used before replacing a supported but corrupt value. */
+function isStoredValueValid(key: string, data: unknown): boolean {
+  if (key === STORAGE_KEYS.sessions) return Array.isArray(data);
+  if (key.startsWith(SESSION_RECORD_PREFIX)) return isSession(data);
+  if (key.startsWith(SESSION_TOMBSTONE_BATCH_PREFIX)) {
+    return isSessionTombstoneBatch(data);
+  }
+  if (key.startsWith(SESSION_TOMBSTONE_PREFIX)) {
+    return isRecord(data) && data.deleted === true;
+  }
+  if (key === STORAGE_KEYS.continuity) return isContinuity(data);
+  if (key === STORAGE_KEYS.active) return isActiveSession(data);
+  if (key === STORAGE_KEYS.setupDraft) return isSetupDraft(data);
+  if (key === STORAGE_KEYS.closureDraft) return isClosureDraft(data);
+  if (key === STORAGE_KEYS.soundtrack) {
+    return (
+      typeof data === "boolean" ||
+      (isRecord(data) &&
+        typeof data.enabled === "boolean" &&
+        isOneOf(data.scape, SOUNDSCAPES) &&
+        isFiniteNumber(data.volume))
+    );
+  }
+  if (key === STORAGE_KEYS.voice) {
+    return isRecord(data) && typeof data.enabled === "boolean";
+  }
+  return true;
+}
+
 /** A mid-ceremony Session Setup, or null when absent or malformed. */
 export function loadSetupDraft(): SetupDraft | null {
-  const data = readEnvelope(STORAGE_KEYS.setupDraft);
-  return isSetupDraft(data) ? data : null;
+  const result = inspectEnvelope(STORAGE_KEYS.setupDraft);
+  return result.status === "valid" && isSetupDraft(result.data)
+    ? result.data
+    : null;
 }
 
-export function saveSetupDraft(draft: SetupDraft): void {
-  writeEnvelope(STORAGE_KEYS.setupDraft, draft);
+export function saveSetupDraft(draft: SetupDraft): StorageWriteResult {
+  return writeEnvelope(STORAGE_KEYS.setupDraft, draft);
 }
 
-export function clearSetupDraft(): void {
-  removeKey(STORAGE_KEYS.setupDraft);
+export function clearSetupDraft(): StorageWriteResult {
+  return removeKey(STORAGE_KEYS.setupDraft);
 }
 
 /** A mid-ceremony Closure, or null when absent or malformed. */
 export function loadClosureDraft(): ClosureDraft | null {
-  const data = readEnvelope(STORAGE_KEYS.closureDraft);
-  return isClosureDraft(data) ? data : null;
+  const result = inspectEnvelope(STORAGE_KEYS.closureDraft);
+  return result.status === "valid" && isClosureDraft(result.data)
+    ? result.data
+    : null;
 }
 
-export function saveClosureDraft(draft: ClosureDraft): void {
-  writeEnvelope(STORAGE_KEYS.closureDraft, draft);
+export function saveClosureDraft(draft: ClosureDraft): StorageWriteResult {
+  return writeEnvelope(STORAGE_KEYS.closureDraft, draft);
 }
 
-export function clearClosureDraft(): void {
-  removeKey(STORAGE_KEYS.closureDraft);
+export function clearClosureDraft(): StorageWriteResult {
+  return removeKey(STORAGE_KEYS.closureDraft);
+}
+
+function readValidated<T>(
+  key: string,
+  validate: (value: unknown) => value is T,
+  fallback: T,
+): StorageRead<T> {
+  const result = inspectEnvelope(key);
+  if (result.status !== "valid") return { status: result.status, value: fallback };
+  return validate(result.data)
+    ? { status: "valid", value: result.data }
+    : { status: "malformed", value: fallback };
+}
+
+/** One read surface for BOOT; it performs no migration write-back. */
+export function loadStorageSnapshot(): StorageSnapshot {
+  return {
+    sessions: readSessions(),
+    continuity: readValidated(
+      STORAGE_KEYS.continuity,
+      isContinuity,
+      null as StoredProjectContinuity | null,
+    ),
+    active: readValidated(
+      STORAGE_KEYS.active,
+      isActiveSession,
+      null as ActiveSessionState | null,
+    ),
+    setupDraft: readValidated(
+      STORAGE_KEYS.setupDraft,
+      isSetupDraft,
+      null as SetupDraft | null,
+    ),
+    closureDraft: readValidated(
+      STORAGE_KEYS.closureDraft,
+      isClosureDraft,
+      null as ClosureDraft | null,
+    ),
+  };
+}
+
+export type ClosureCommitResult =
+  | { ok: true; sessions: DeepWorkSession[] }
+  | StorageWriteFailure;
+
+/**
+ * Durable closure protocol. Partial writes are safe: the stable session ID is
+ * upserted on retry, while active state and the draft are not removed until
+ * both the completed record and continuity have been written and verified.
+ */
+export function commitClosure({
+  session,
+  continuity,
+}: {
+  session: DeepWorkSession;
+  continuity: StoredProjectContinuity;
+}): ClosureCommitResult {
+  const sessionsBefore = readSessions();
+  if (sessionsBefore.status === "unsupported-future") {
+    return { ok: false, reason: "unsupported-future" };
+  }
+  if (sessionsBefore.status === "unavailable") {
+    return { ok: false, reason: "unavailable" };
+  }
+
+  const continuityBefore = inspectEnvelope(STORAGE_KEYS.continuity);
+  if (continuityBefore.status === "unsupported-future") {
+    return { ok: false, reason: "unsupported-future" };
+  }
+  if (continuityBefore.status === "unavailable") {
+    return { ok: false, reason: "unavailable" };
+  }
+
+  const existingRecord = inspectEnvelope(sessionRecordKey(session.id));
+  if (existingRecord.status === "unsupported-future") {
+    return { ok: false, reason: "unsupported-future" };
+  }
+  if (existingRecord.status === "unavailable") {
+    return { ok: false, reason: "unavailable" };
+  }
+  const tombstone = readSessionTombstone(session.id);
+  if (tombstone.status === "unsupported-future") {
+    return { ok: false, reason: "unsupported-future" };
+  }
+  if (tombstone.status === "unavailable") {
+    return { ok: false, reason: "unavailable" };
+  }
+  if (tombstone.status === "malformed") {
+    return { ok: false, reason: "malformed" };
+  }
+  if (tombstone.value) return { ok: false, reason: "deleted" };
+
+  // Continuity is written first so a quota failure can never expose a
+  // completed session record before every part of its durable closure exists.
+  const continuityWrite = saveContinuity(continuity);
+  if (!continuityWrite.ok) return continuityWrite;
+
+  const sessionWrite = upsertSession(session, true);
+  if (!sessionWrite.ok) return sessionWrite;
+
+  const durableSessions = readSessions();
+  if (durableSessions.status === "unsupported-future") {
+    return { ok: false, reason: "unsupported-future" };
+  }
+  if (
+    durableSessions.status === "unavailable" ||
+    !durableSessions.value.some((item) => item.id === session.id)
+  ) {
+    return { ok: false, reason: "unavailable" };
+  }
+
+  // Cleanup is deliberately last. A cleanup failure keeps the Closure screen
+  // open; retrying only upserts the same stable session ID.
+  const activeClear = clearActiveSession();
+  if (!activeClear.ok) return activeClear;
+  const draftClear = clearClosureDraft();
+  if (!draftClear.ok) return draftClear;
+
+  return { ok: true, sessions: durableSessions.value };
 }
 
 export const DEFAULT_SOUNDTRACK_PREFS: SoundtrackPrefs = {
@@ -517,7 +1045,8 @@ export const DEFAULT_SOUNDTRACK_PREFS: SoundtrackPrefs = {
 
 /** The ambient-sound preferences. Defaults on, brook, full volume. */
 export function loadSoundtrackPrefs(): SoundtrackPrefs {
-  const data = readEnvelope(STORAGE_KEYS.soundtrack);
+  const result = inspectEnvelope(STORAGE_KEYS.soundtrack);
+  const data = result.status === "valid" ? result.data : undefined;
   // Legacy shape: a plain boolean (on/off) from before scapes and volume.
   if (typeof data === "boolean") {
     return { ...DEFAULT_SOUNDTRACK_PREFS, enabled: data };
@@ -537,8 +1066,8 @@ export function loadSoundtrackPrefs(): SoundtrackPrefs {
   return DEFAULT_SOUNDTRACK_PREFS;
 }
 
-export function saveSoundtrackPrefs(prefs: SoundtrackPrefs): void {
-  writeEnvelope(STORAGE_KEYS.soundtrack, prefs);
+export function saveSoundtrackPrefs(prefs: SoundtrackPrefs): StorageWriteResult {
+  return writeEnvelope(STORAGE_KEYS.soundtrack, prefs);
 }
 
 /** The spoken-guide preference. Defaults off; the Voice toggle opts in. */
@@ -547,13 +1076,14 @@ export interface VoicePrefs {
 }
 
 export function loadVoicePrefs(): VoicePrefs {
-  const data = readEnvelope(STORAGE_KEYS.voice);
+  const result = inspectEnvelope(STORAGE_KEYS.voice);
+  const data = result.status === "valid" ? result.data : undefined;
   if (isRecord(data) && typeof data.enabled === "boolean") {
     return { enabled: data.enabled };
   }
   return { enabled: false };
 }
 
-export function saveVoicePrefs(prefs: VoicePrefs): void {
-  writeEnvelope(STORAGE_KEYS.voice, prefs);
+export function saveVoicePrefs(prefs: VoicePrefs): StorageWriteResult {
+  return writeEnvelope(STORAGE_KEYS.voice, prefs);
 }

@@ -10,7 +10,7 @@
  * derived from timestamps, never from a ticking counter).
  */
 
-import { useEffect, useReducer, useRef } from "react";
+import { useCallback, useEffect, useReducer, useRef } from "react";
 import type {
   ActiveSessionState,
   BlockingEvent,
@@ -30,16 +30,23 @@ import { canTransition } from "@/lib/phases";
 import { createId } from "@/lib/id";
 import { openLoopsFromText } from "@/lib/projects";
 import {
+  SESSION_RECORD_PREFIX,
+  SESSION_TOMBSTONE_BATCH_PREFIX,
+  SESSION_TOMBSTONE_PREFIX,
+  STORAGE_KEYS,
   clearActiveSession,
   clearContinuity,
-  loadActiveSession,
-  loadClosureDraft,
-  loadContinuity,
-  loadSessions,
-  loadSetupDraft,
+  commitClosure,
+  deleteSessions,
+  loadStorageSnapshot,
   saveActiveSession,
   saveContinuity,
   saveSessions,
+} from "@/lib/storage";
+import type {
+  StorageReadStatus,
+  StorageSnapshot,
+  StorageWriteResult,
 } from "@/lib/storage";
 
 /** Project-level edits applied across every session of a project. */
@@ -61,6 +68,19 @@ export interface ClosureInput {
   whatRemainsOpen: string;
   nextPhysicalAction: string;
   storedWhere: string;
+}
+
+export interface PendingClosure {
+  session: DeepWorkSession;
+  continuity: StoredProjectContinuity;
+}
+
+export interface StorageStatusMap {
+  sessions: StorageReadStatus;
+  continuity: StorageReadStatus;
+  active: StorageReadStatus;
+  setupDraft: StorageReadStatus;
+  closureDraft: StorageReadStatus;
 }
 
 export interface AppState {
@@ -89,6 +109,14 @@ export interface AppState {
    * actually available.
    */
   setupSwift: boolean;
+  /** BOOT's explicit view of each persisted value; reads never imply writes. */
+  storageStatus: StorageStatusMap;
+  /** Prepared but not yet durably committed closure record. */
+  pendingClosure: PendingClosure | null;
+  /** Quiet, actionable feedback after a closure commit could not finish. */
+  closurePersistenceError: string | null;
+  /** Quiet, actionable feedback when a requested deletion was not persisted. */
+  deletionPersistenceError: string | null;
 }
 
 type Action =
@@ -100,7 +128,9 @@ type Action =
       setupDraft: SetupDraft | null;
       closureDraft: ClosureDraft | null;
       now: number;
+      storageStatus?: StorageStatusMap;
     }
+  | { type: "SYNC_STORAGE"; snapshot: StorageSnapshot }
   | { type: "GO"; to: SessionPhase }
   | {
       type: "START_SETUP";
@@ -130,10 +160,17 @@ type Action =
       now: number;
     }
   | { type: "SUBMIT_CLOSURE"; closure: ClosureInput; now: number }
+  | {
+      type: "CLOSURE_COMMIT_SUCCEEDED";
+      sessionId: string;
+      sessions: DeepWorkSession[];
+    }
+  | { type: "CLOSURE_COMMIT_FAILED"; sessionId: string; message: string }
   | { type: "APPEND_CARRIED_THOUGHT"; sessionId: string; text: string }
   | { type: "APPOINT_RETURN"; at: number | null }
   | { type: "DELETE_SESSION"; id: string }
   | { type: "DELETE_PROJECT"; projectId: string }
+  | { type: "DELETE_PERSISTENCE_FAILED"; message: string }
   | { type: "EDIT_PROJECT"; projectId: string; edits: ProjectEdits }
   | {
       type: "SET_OPEN_LOOP_RESOLVED";
@@ -173,6 +210,16 @@ const initialState: AppState = {
   setupDraft: null,
   closureDraft: null,
   setupSwift: false,
+  storageStatus: {
+    sessions: "absent",
+    continuity: "absent",
+    active: "absent",
+    setupDraft: "absent",
+    closureDraft: "absent",
+  },
+  pendingClosure: null,
+  closurePersistenceError: null,
+  deletionPersistenceError: null,
 };
 
 /** Apply a phase change only if the transition map allows it. */
@@ -189,6 +236,87 @@ function transition(state: AppState, to: SessionPhase): AppState {
 function elapsedSeconds(active: ActiveSessionState, now: number): number {
   if (active.chamberEnteredAt === null) return 0;
   return Math.max(0, Math.round((now - active.chamberEnteredAt) / 1000));
+}
+
+function statusesFromSnapshot(snapshot: StorageSnapshot): StorageStatusMap {
+  return {
+    sessions: snapshot.sessions.status,
+    continuity: snapshot.continuity.status,
+    active: snapshot.active.status,
+    setupDraft: snapshot.setupDraft.status,
+    closureDraft: snapshot.closureDraft.status,
+  };
+}
+
+function stableClosureId(active: ActiveSessionState): string {
+  if (active.sessionId) return active.sessionId;
+  const anchor = active.chamberEnteredAt ?? active.endedAt ?? 0;
+  return `legacy-block:${encodeURIComponent(active.setup.projectId)}:${anchor}`;
+}
+
+function prepareClosure(
+  active: ActiveSessionState,
+  closure: ClosureInput,
+  now: number,
+): PendingClosure {
+  const sessionId = stableClosureId(active);
+  const session: DeepWorkSession = {
+    id: sessionId,
+    setup: active.setup,
+    startedAt: active.chamberEnteredAt ?? now,
+    endedAt: active.endedAt ?? now,
+    actualMinutes: closure.actualMinutes,
+    completionStatus: closure.completionStatus,
+    outputProduced: closure.outputProduced,
+    decisionsMade: closure.decisionsMade,
+    whatRemainsOpen: closure.whatRemainsOpen,
+    openLoops: openLoopsFromText(
+      closure.whatRemainsOpen,
+      (index) => `${sessionId}:open:${index}`,
+    ),
+    nextPhysicalAction: closure.nextPhysicalAction,
+    storedWhere: closure.storedWhere,
+    attentionQuality: closure.attentionQuality,
+    energyAfter: closure.energyAfter,
+    clarityAfter: closure.clarityAfter,
+    distractions: active.distractions,
+    blockingEvents: active.blockingEvents,
+    ...(active.earlyExitReason
+      ? { earlyExitReason: active.earlyExitReason }
+      : {}),
+  };
+  return {
+    session,
+    continuity: {
+      projectId: active.setup.projectId,
+      projectName: active.setup.projectName,
+      projectType: active.setup.projectType,
+      priority: active.setup.priority,
+      nextPhysicalAction: closure.nextPhysicalAction,
+      updatedAt: now,
+    },
+  };
+}
+
+function closurePersistenceMessage(
+  result: Exclude<StorageWriteResult, { ok: true }>,
+): string {
+  if (result.reason === "unsupported-future") {
+    return "This block is still open because these records were written by a newer StillPoint. Reopen that version before sealing; the stored data was left untouched.";
+  }
+  if (result.reason === "deleted") {
+    return "This block’s record was removed in another tab. Keep this tab open, reload the other tab, then try sealing again.";
+  }
+  return "This block is still open because the browser could not store it. Keep this tab open, make storage available or free a little space, then try again.";
+}
+
+function deletionPersistenceMessage(
+  result: Exclude<StorageWriteResult, { ok: true }>,
+): string {
+  if (result.reason === "unsupported-future") {
+    return "Nothing was deleted because these records were written by a newer StillPoint. Reopen that version to change them; the stored data was left untouched.";
+  }
+  return "Nothing was deleted because the browser could not store the change. Make storage available or free a little space, then try again.";
 }
 
 export type SessionAction = Action;
@@ -209,6 +337,10 @@ export function reducer(state: AppState, action: Action): AppState {
         closureDraft: action.closureDraft,
         // A restored ceremony reopens on the path it was walking.
         setupSwift: action.setupDraft?.swift ?? false,
+        storageStatus: action.storageStatus ?? state.storageStatus,
+        pendingClosure: null,
+        closurePersistenceError: null,
+        deletionPersistenceError: null,
       };
       const active = action.active;
       if (!active) {
@@ -252,6 +384,29 @@ export function reducer(state: AppState, action: Action): AppState {
       };
     }
 
+    case "SYNC_STORAGE": {
+      const statuses = statusesFromSnapshot(action.snapshot);
+      return {
+        ...state,
+        // A future writer owns that key. Keep the already rendered in-memory
+        // view, mark it incompatible, and never translate it back to v4.
+        sessions:
+          action.snapshot.sessions.status === "unsupported-future"
+            ? state.sessions
+            : action.snapshot.sessions.value,
+        continuity:
+          action.snapshot.continuity.status === "unsupported-future"
+            ? state.continuity
+            : reconcileContinuity(
+                action.snapshot.continuity.value,
+                action.snapshot.sessions.status === "unsupported-future"
+                  ? state.sessions
+                  : action.snapshot.sessions.value,
+              ),
+        storageStatus: statuses,
+      };
+    }
+
     case "GO": {
       const next = transition(state, action.to);
       if (next === state) return state;
@@ -280,6 +435,7 @@ export function reducer(state: AppState, action: Action): AppState {
       if (next === state) return state;
       const prior = state.active;
       const active: ActiveSessionState = {
+        sessionId: prior?.sessionId ?? createId(),
         setup: action.setup,
         phase: "review",
         ritualStep: 0,
@@ -438,46 +594,49 @@ export function reducer(state: AppState, action: Action): AppState {
     }
 
     case "SUBMIT_CLOSURE": {
+      if (state.phase !== "closure" || !state.active || state.pendingClosure) {
+        return state;
+      }
+      const pendingClosure = prepareClosure(
+        state.active,
+        action.closure,
+        action.now,
+      );
+      return {
+        ...state,
+        active: { ...state.active, sessionId: pendingClosure.session.id },
+        pendingClosure,
+        closurePersistenceError: null,
+      };
+    }
+
+    case "CLOSURE_COMMIT_SUCCEEDED": {
+      if (
+        state.phase !== "closure" ||
+        state.pendingClosure?.session.id !== action.sessionId
+      ) {
+        return state;
+      }
       const next = transition(state, "complete");
-      if (next === state || !state.active) return state;
-      const a = state.active;
-      const session: DeepWorkSession = {
-        id: createId(),
-        setup: a.setup,
-        startedAt: a.chamberEnteredAt ?? action.now,
-        endedAt: a.endedAt ?? action.now,
-        actualMinutes: action.closure.actualMinutes,
-        completionStatus: action.closure.completionStatus,
-        outputProduced: action.closure.outputProduced,
-        decisionsMade: action.closure.decisionsMade,
-        whatRemainsOpen: action.closure.whatRemainsOpen,
-        openLoops: openLoopsFromText(action.closure.whatRemainsOpen, () =>
-          createId(),
-        ),
-        nextPhysicalAction: action.closure.nextPhysicalAction,
-        storedWhere: action.closure.storedWhere,
-        attentionQuality: action.closure.attentionQuality,
-        energyAfter: action.closure.energyAfter,
-        clarityAfter: action.closure.clarityAfter,
-        distractions: a.distractions,
-        blockingEvents: a.blockingEvents,
-        ...(a.earlyExitReason ? { earlyExitReason: a.earlyExitReason } : {}),
-      };
-      const continuity: StoredProjectContinuity = {
-        projectId: a.setup.projectId,
-        projectName: a.setup.projectName,
-        projectType: a.setup.projectType,
-        priority: a.setup.priority,
-        nextPhysicalAction: action.closure.nextPhysicalAction,
-        updatedAt: action.now,
-      };
+      if (next === state) return state;
       return {
         ...next,
         active: null,
-        sessions: [...state.sessions, session],
-        continuity,
-        lastCompletedId: session.id,
+        sessions: action.sessions,
+        continuity: state.pendingClosure.continuity,
+        lastCompletedId: action.sessionId,
         closureDraft: null,
+        pendingClosure: null,
+        closurePersistenceError: null,
+      };
+    }
+
+    case "CLOSURE_COMMIT_FAILED": {
+      if (state.pendingClosure?.session.id !== action.sessionId) return state;
+      return {
+        ...state,
+        pendingClosure: null,
+        closurePersistenceError: action.message,
       };
     }
 
@@ -526,6 +685,7 @@ export function reducer(state: AppState, action: Action): AppState {
         ...state,
         sessions,
         continuity: reconcileContinuity(state.continuity, sessions),
+        deletionPersistenceError: null,
         lastCompletedId:
           state.lastCompletedId === action.id ? null : state.lastCompletedId,
       };
@@ -542,12 +702,16 @@ export function reducer(state: AppState, action: Action): AppState {
         ...state,
         sessions,
         continuity: reconcileContinuity(state.continuity, sessions),
+        deletionPersistenceError: null,
         lastCompletedId:
           state.lastCompletedId && removed.has(state.lastCompletedId)
             ? null
             : state.lastCompletedId,
       };
     }
+
+    case "DELETE_PERSISTENCE_FAILED":
+      return { ...state, deletionPersistenceError: action.message };
 
     case "EDIT_PROJECT": {
       const { projectType, priority } = action.edits;
@@ -623,6 +787,7 @@ export function reducer(state: AppState, action: Action): AppState {
         sessions: [],
         continuity: null,
         lastCompletedId: null,
+        deletionPersistenceError: null,
       };
     }
 
@@ -638,6 +803,8 @@ export function reducer(state: AppState, action: Action): AppState {
         setupPrefill: null,
         setupDraft: null,
         closureDraft: null,
+        pendingClosure: null,
+        closurePersistenceError: null,
       };
     }
 
@@ -648,50 +815,173 @@ export function reducer(state: AppState, action: Action): AppState {
 
 export function useSessionMachine() {
   const [state, dispatch] = useReducer(reducer, initialState);
+  const stateRef = useRef(state);
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
 
   // Boot: read persisted state once, after mount, so server and first client
   // render match (no hydration mismatch).
   useEffect(() => {
+    const snapshot = loadStorageSnapshot();
     dispatch({
       type: "BOOT",
-      sessions: loadSessions(),
-      continuity: loadContinuity(),
-      active: loadActiveSession(),
-      setupDraft: loadSetupDraft(),
-      closureDraft: loadClosureDraft(),
+      sessions: snapshot.sessions.value,
+      continuity: snapshot.continuity.value,
+      active: snapshot.active.value,
+      setupDraft: snapshot.setupDraft.value,
+      closureDraft: snapshot.closureDraft.value,
+      storageStatus: statusesFromSnapshot(snapshot),
       now: Date.now(),
     });
   }, []);
 
-  // Persist on change, but never before boot has loaded the stored values.
-  const bootedRef = useRef(false);
+  // One baseline controls every ordinary persistence effect. BOOT only seeds
+  // this baseline; it never translates filtered/default state back to disk.
+  const persistedRef = useRef<{
+    active: ActiveSessionState | null;
+    sessions: DeepWorkSession[];
+    continuity: StoredProjectContinuity | null;
+  } | null>(null);
   useEffect(() => {
     if (!state.booted) return;
-    if (!bootedRef.current) {
-      bootedRef.current = true;
-      return; // skip the write caused by BOOT itself
+    const current = {
+      active: state.active,
+      sessions: state.sessions,
+      continuity: state.continuity,
+    };
+    const previous = persistedRef.current;
+    if (previous === null) {
+      persistedRef.current = current;
+      return;
     }
-    if (state.active) {
-      saveActiveSession(state.active);
+
+    if (previous.active !== current.active) {
+      if (current.active) saveActiveSession(current.active);
+      else clearActiveSession();
+    }
+
+    if (previous.sessions !== current.sessions) {
+      // Deletions are persisted synchronously by the public delete helpers
+      // before their reducer action can remove anything from the screen. This
+      // ordinary effect only publishes upserts; array absence is never delete.
+      saveSessions(current.sessions);
+    }
+
+    if (previous.continuity !== current.continuity) {
+      // Must clear storage when continuity becomes null (e.g. its project was
+      // deleted) — otherwise the stale parked project resurrects on reload.
+      if (current.continuity) saveContinuity(current.continuity);
+      else clearContinuity();
+    }
+
+    persistedRef.current = current;
+  }, [state.booted, state.active, state.sessions, state.continuity]);
+
+  // Other tabs publish only a signal; this tab rereads and validates the
+  // durable records itself. A same-tab mutation already flows through state.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (
+        event.key !== null &&
+        event.key !== STORAGE_KEYS.sessions &&
+        event.key !== STORAGE_KEYS.continuity &&
+        !event.key.startsWith(SESSION_RECORD_PREFIX) &&
+        !event.key.startsWith(SESSION_TOMBSTONE_BATCH_PREFIX) &&
+        !event.key.startsWith(SESSION_TOMBSTONE_PREFIX)
+      ) {
+        return;
+      }
+      const action: Action = {
+        type: "SYNC_STORAGE",
+        snapshot: loadStorageSnapshot(),
+      };
+      const synced = reducer(stateRef.current, action);
+      // Synchronization is a read, not a local mutation. Seed the ordinary
+      // persistence baseline with the incoming references before rendering so
+      // tabs cannot echo storage events back and forth indefinitely.
+      persistedRef.current = {
+        active: synced.active,
+        sessions: synced.sessions,
+        continuity: synced.continuity,
+      };
+      dispatch(action);
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
+  const submitClosure = useCallback((closure: ClosureInput, now: number) => {
+    const current = stateRef.current;
+    const submitAction: Action = { type: "SUBMIT_CLOSURE", closure, now };
+    const prepared = reducer(current, submitAction);
+    const pending = prepared.pendingClosure;
+    if (prepared === current || pending === null) return;
+
+    dispatch(submitAction);
+    const result = commitClosure(pending);
+    if (result.ok) {
+      dispatch({
+        type: "CLOSURE_COMMIT_SUCCEEDED",
+        sessionId: pending.session.id,
+        sessions: result.sessions,
+      });
     } else {
-      clearActiveSession();
+      dispatch({
+        type: "CLOSURE_COMMIT_FAILED",
+        sessionId: pending.session.id,
+        message: closurePersistenceMessage(result),
+      });
     }
-  }, [state.booted, state.active]);
+  }, []);
 
-  useEffect(() => {
-    if (!state.booted || !bootedRef.current) return;
-    saveSessions(state.sessions);
-  }, [state.booted, state.sessions]);
+  const persistDeletion = useCallback((ids: string[]): boolean => {
+    if (ids.length === 0) return true;
+    const result = deleteSessions(ids);
+    if (result.ok) return true;
+    dispatch({
+      type: "DELETE_PERSISTENCE_FAILED",
+      message: deletionPersistenceMessage(result),
+    });
+    return false;
+  }, []);
 
-  useEffect(() => {
-    if (!state.booted || !bootedRef.current) return;
-    // Must clear storage when continuity becomes null (e.g. its project was
-    // deleted) — otherwise the stale parked project resurrects on reload.
-    if (state.continuity) saveContinuity(state.continuity);
-    else clearContinuity();
-  }, [state.booted, state.continuity]);
+  const deleteSession = useCallback(
+    (id: string): boolean => {
+      if (!persistDeletion([id])) return false;
+      dispatch({ type: "DELETE_SESSION", id });
+      return true;
+    },
+    [persistDeletion],
+  );
 
-  return { state, dispatch };
+  const deleteProject = useCallback(
+    (projectId: string): boolean => {
+      const ids = stateRef.current.sessions
+        .filter((session) => session.setup.projectId === projectId)
+        .map((session) => session.id);
+      if (!persistDeletion(ids)) return false;
+      dispatch({ type: "DELETE_PROJECT", projectId });
+      return true;
+    },
+    [persistDeletion],
+  );
+
+  const clearSessions = useCallback((): boolean => {
+    const ids = stateRef.current.sessions.map((session) => session.id);
+    if (!persistDeletion(ids)) return false;
+    dispatch({ type: "CLEAR_SESSIONS" });
+    return true;
+  }, [persistDeletion]);
+
+  return {
+    state,
+    dispatch,
+    submitClosure,
+    deleteSession,
+    deleteProject,
+    clearSessions,
+  };
 }
 
 export type Dispatch = React.Dispatch<Action>;

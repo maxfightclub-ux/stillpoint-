@@ -26,6 +26,8 @@ interface StepFlowProps {
   onStepChange: (index: number) => void;
   onComplete: () => void;
   completeLabel: string;
+  /** Prevent a final action from being submitted twice while it is settling. */
+  completeDisabled?: boolean;
   /** Where "Back" leads from the first step, if anywhere. */
   onBackFromFirst?: () => void;
   backFromFirstLabel?: string;
@@ -40,6 +42,7 @@ export default function StepFlow({
   onStepChange,
   onComplete,
   completeLabel,
+  completeDisabled = false,
   onBackFromFirst,
   backFromFirstLabel = "Back",
   footer,
@@ -103,7 +106,11 @@ export default function StepFlow({
         </div>
 
         <div className="mt-10 flex flex-col items-center gap-4">
-          <Button type="submit" className="px-10 py-3">
+          <Button
+            type="submit"
+            className="px-10 py-3"
+            disabled={isLast && completeDisabled}
+          >
             {isLast ? completeLabel : "Continue"}
           </Button>
           {clamped > 0 ? (

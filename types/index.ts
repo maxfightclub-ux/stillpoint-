@@ -250,6 +250,12 @@ export type ActivePhase = "setup" | "review" | "ritual" | "chamber" | "closure";
  * derived from `chamberEnteredAt` rather than a ticking counter.
  */
 export interface ActiveSessionState {
+  /**
+   * Stable identity minted when the block is defined. Closure reuses it for
+   * every persistence attempt, so retrying can only upsert one record.
+   * Optional so in-flight records written before this guarantee stay valid.
+   */
+  sessionId?: string;
   setup: SessionSetup;
   phase: ActivePhase;
   /** Current step in the Preparation Ritual (0-based). */

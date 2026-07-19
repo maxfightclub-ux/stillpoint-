@@ -38,7 +38,14 @@ const ROLE_TO_TYPE: Partial<Record<TransitionRole, ProjectType>> = {
 };
 
 export default function StillPointApp() {
-  const { state, dispatch } = useSessionMachine();
+  const {
+    state,
+    dispatch,
+    submitClosure,
+    deleteSession,
+    deleteProject,
+    clearSessions,
+  } = useSessionMachine();
 
   // When set, the projects screen opens directly on this project's scroll
   // (the parked card's "View Project Scroll") instead of the list.
@@ -219,9 +226,9 @@ export default function StillPointApp() {
         <ClosureForm
           active={state.active}
           draft={state.closureDraft}
-          onSubmit={(closure) =>
-            dispatch({ type: "SUBMIT_CLOSURE", closure, now: Date.now() })
-          }
+          persistenceError={state.closurePersistenceError}
+          isSubmitting={state.pendingClosure !== null}
+          onSubmit={(closure) => submitClosure(closure, Date.now())}
         />
       );
 
@@ -288,6 +295,7 @@ export default function StillPointApp() {
       return (
         <SessionHistory
           sessions={state.sessions}
+          persistenceError={state.deletionPersistenceError}
           onBack={() => dispatch({ type: "GO", to: "home" })}
           onStartFromSession={(s) =>
             dispatch({
@@ -305,8 +313,8 @@ export default function StillPointApp() {
               },
             })
           }
-          onDeleteSession={(id) => dispatch({ type: "DELETE_SESSION", id })}
-          onClearAll={() => dispatch({ type: "CLEAR_SESSIONS" })}
+          onDeleteSession={deleteSession}
+          onClearAll={clearSessions}
           onViewProjects={() => dispatch({ type: "GO", to: "projects" })}
         />
       );
@@ -316,6 +324,7 @@ export default function StillPointApp() {
         <ProjectHistory
           sessions={state.sessions}
           continuity={state.continuity}
+          persistenceError={state.deletionPersistenceError}
           initialProjectId={scrollFocusId}
           onBack={() => dispatch({ type: "GO", to: "home" })}
           onViewSessions={() => dispatch({ type: "GO", to: "history" })}
@@ -341,9 +350,7 @@ export default function StillPointApp() {
           onEditProject={(projectId, edits) =>
             dispatch({ type: "EDIT_PROJECT", projectId, edits })
           }
-          onDeleteProject={(projectId) =>
-            dispatch({ type: "DELETE_PROJECT", projectId })
-          }
+          onDeleteProject={deleteProject}
           onSetLoopResolved={(sessionId, loopId, resolved) =>
             dispatch({
               type: "SET_OPEN_LOOP_RESOLVED",

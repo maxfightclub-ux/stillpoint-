@@ -179,7 +179,7 @@ describe("identity through the machine", () => {
         setup: makeSetup({ projectId: "proj-x", projectName: "Ronin" }),
       }),
     });
-    const next = reducer(state, {
+    const pending = reducer(state, {
       type: "SUBMIT_CLOSURE",
       closure: {
         outputProduced: "One scene",
@@ -194,6 +194,12 @@ describe("identity through the machine", () => {
         storedWhere: "",
       },
       now: 3_000_000,
+    });
+    const sealed = pending.pendingClosure!;
+    const next = reducer(pending, {
+      type: "CLOSURE_COMMIT_SUCCEEDED",
+      sessionId: sealed.session.id,
+      sessions: [sealed.session],
     });
     expect(next.sessions).toHaveLength(1);
     expect(next.sessions[0].setup.projectId).toBe("proj-x");

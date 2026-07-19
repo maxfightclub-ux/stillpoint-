@@ -94,6 +94,16 @@ export function makeAppState(overrides: Partial<AppState> = {}): AppState {
     setupDraft: null,
     closureDraft: null,
     setupSwift: false,
+    storageStatus: {
+      sessions: "absent",
+      continuity: "absent",
+      active: "absent",
+      setupDraft: "absent",
+      closureDraft: "absent",
+    },
+    pendingClosure: null,
+    closurePersistenceError: null,
+    deletionPersistenceError: null,
     ...overrides,
   };
 }

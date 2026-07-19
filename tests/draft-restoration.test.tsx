@@ -210,7 +210,7 @@ describe("closure draft restoration", () => {
     ).toBe("");
   });
 
-  it("clears the draft on successful submission", () => {
+  it("keeps the draft until durable persistence confirms submission", () => {
     const onSubmit = vi.fn();
     render(
       <ClosureForm
@@ -228,15 +228,15 @@ describe("closure draft restoration", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Close This Block" }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
-    expect(window.localStorage.getItem(STORAGE_KEYS.closureDraft)).toBeNull();
+    expect(window.localStorage.getItem(STORAGE_KEYS.closureDraft)).not.toBeNull();
   });
 });
 
-describe("closure submission writes exactly one record", () => {
-  it("cannot duplicate the session or history entry", () => {
+describe("closure submission waits for durable persistence", () => {
+  it("keeps the recoverable closure active while a commit is pending", () => {
     const state = makeAppState({
       phase: "closure",
-      active: makeClosureActive(),
+      active: makeClosureActive({ sessionId: "stable-block" }),
     });
     const closure = {
       outputProduced: "412 rough words",
@@ -255,15 +255,19 @@ describe("closure submission writes exactly one record", () => {
       closure,
       now: 3_000_000,
     });
-    expect(once.sessions).toHaveLength(1);
-    expect(once.closureDraft).toBeNull();
-    // A duplicate submission is an illegal transition — nothing is written.
+    expect(once.phase).toBe("closure");
+    expect(once.active).toEqual(state.active);
+    expect(once.sessions).toHaveLength(0);
+    expect(once.closureDraft).toEqual(state.closureDraft);
+    expect(once.pendingClosure?.session.id).toBeTruthy();
+
+    // A rapid second submission reuses the same pending record.
     const twice = reducer(once, {
       type: "SUBMIT_CLOSURE",
       closure,
       now: 3_000_001,
     });
-    expect(twice.sessions).toHaveLength(1);
+    expect(twice.pendingClosure).toEqual(once.pendingClosure);
   });
 });
 
